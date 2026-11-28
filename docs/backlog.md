@@ -32,16 +32,21 @@ What is not done yet, and why.
 - **Not checked**: the formatted and diff writers vt100 has
   (`contents_formatted`, `state_diff`, …) are left out, as neither tmxr nor hjkl
   uses them.
-- **Report the vte 0.15.0 `advance_partial_utf8` bug upstream (alacritty/vte)**:
-  awaiting the owner's go-ahead. When a character carried from one `advance`
-  call is completed by the next and the bytes copied with it decode as more than
-  one character before an invalid byte (`valid_bytes > 0` in its `Err` arm), it
-  prints only the first and returns `valid_bytes - old_bytes` as consumed,
-  dropping the rest (`[0x88, 0xCC]` then `[0x81, b'e', 0x83]` loses the `e`);
-  and both of its print paths print a C1 control as a character where the ground
-  state executes it. vt1k works around both in `Parser::process` (an unfinished
-  character is held back), and the parity test cuts vt100's input at a
-  character's start, since vt100 has the same bug.
+- **Drop the vte 0.15.0 `advance_partial_utf8` workaround once vte releases a
+  fix.** Already reported upstream (alacritty/vte#173, open; checked 2026-11-28)
+  and fixed by the maintainer in alacritty/vte#174 (open, not merged or released
+  then), so we did not report it again. When a character carried from one
+  `advance` call is completed by the next and the bytes copied with it decode as
+  more than one character before an invalid byte (`valid_bytes > 0` in its `Err`
+  arm), it prints only the first and returns `valid_bytes - old_bytes` as
+  consumed, dropping the rest (`[0x88, 0xCC]` then `[0x81, b'e', 0x83]` loses
+  the `e`); and both of its print paths print a C1 control as a character where
+  the ground state executes it. vt1k works around both in `Parser::process` (an
+  unfinished character is held back), and the parity test cuts vt100's input at
+  a character's start, since vt100 has the same bug. With a vte release carrying
+  the fix, remove the hold-back from `Parser::process`, keep
+  `tests/split_utf8.rs` (it must still pass), and cut vt100's input anywhere
+  again only if vt100 has the fixed vte too.
 - **A wide character without its second half: needs the owner's call.** Found by
   the parser fuzz target's bounds check, which therefore checks a wide
   character's second half only outside the last column and not once the screen
