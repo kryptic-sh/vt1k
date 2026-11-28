@@ -22,6 +22,9 @@ All notable changes to this project are documented here. The format follows
   narrowing resize without reflow, a row of history wider than the screen was
   shown whole, so `Screen::cell` gave cells past the screen's last column; they
   are cut off now (the history itself still keeps them, `Screen::line_cells`).
+- **A character widened by what combines with it (U+FE0F) on a screen one column
+  wide leaves the cursor at the screen's width**, where it went one column past
+  it.
 
 ## [0.1.0] - 2026-10-26
 

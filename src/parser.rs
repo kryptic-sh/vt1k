@@ -290,7 +290,10 @@ impl<CB: Callbacks> Terminal<CB> {
             if let Some(cell) = self.cell_mut(old) {
                 cell.clear(attrs);
             }
-            self.screen.grid_mut().col_inc(2);
+            // Past it, but no further than the width on a screen of one
+            // column, where it has only that one.
+            let cols = self.screen.grid().size().cols();
+            self.screen.grid_mut().col_inc(cols.min(2));
         } else {
             self.screen.grid_mut().col_inc(1);
         }

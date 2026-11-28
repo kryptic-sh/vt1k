@@ -489,6 +489,12 @@ fn run(seed: u64) {
                 if old_fed.is_err() || old.callbacks().1 {
                     return;
                 }
+                // vt100 can leave its cursor past the screen's width (a
+                // character widened by U+FE0F on a screen one column wide),
+                // where vt1k's stays on it (tests/widened.rs).
+                if old.screen().cursor_position().1 > old.screen().size().1.get() {
+                    return;
+                }
                 // vt100's full reset turns reflow off, where vt1k's keeps it
                 // (as tmux's screen keeps rewrapping).
                 old.screen_mut().set_reflow(reflow);
