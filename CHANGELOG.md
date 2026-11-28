@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Output cut across `Parser::process` calls in the middle of a UTF-8 character
+  reads as one call reads it.** vte 0.15 carries such a character into the next
+  call itself, and there dropped the characters after it when an invalid byte
+  followed soon after (`\xcc` then `\x81e\x83` lost the `e`), and printed a C1
+  control completed that way (`\xc2` then `\x85`) as a character instead of
+  executing it, so REP after it repeated the character before. The parser now
+  holds an unfinished character back until the next call.
+
 ## [0.1.0] - 2026-10-26
 
 ### Added

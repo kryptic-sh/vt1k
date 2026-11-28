@@ -23,6 +23,11 @@ const CLIPBOARD_SELECTOR: &[u8] = b"cpqs01234567";
 /// telling `CB` what the screen does not keep.
 pub struct Parser<CB: Callbacks = ()> {
     parser: vte::Parser,
+    /// The start of a UTF-8 character the last [`Parser::process`] ended
+    /// in the middle of, kept back from vte until the next call (see
+    /// [`Parser::process`]); `held_len` bytes of it.
+    held: [u8; 3],
+    held_len: usize,
     terminal: Terminal<CB>,
 }
 
@@ -58,6 +63,8 @@ impl<CB: Callbacks> Parser<CB> {
     ) -> Self {
         Self {
             parser: vte::Parser::new(),
+            held: [0; 3],
+            held_len: 0,
             terminal: Terminal {
                 screen: Screen::new(Size { rows, cols }, scrollback),
                 callbacks,
@@ -65,9 +72,48 @@ impl<CB: Callbacks> Parser<CB> {
         }
     }
 
-    /// Feed `bytes` of output.
+    /// Feed `bytes` of output. Output cut anywhere across calls reads as
+    /// it would in one call.
     pub fn process(&mut self, bytes: &[u8]) {
-        self.parser.advance(&mut self.terminal, bytes);
+        // vte 0.15 carries a character cut off at the end of one call into
+        // the next itself, but loses bytes doing so: when the carried bytes
+        // and the next call's first few decode as more than one character,
+        // it prints only the first and skips the rest (and it prints a C1
+        // control completed that way instead of executing it). So the start
+        // of a character cut off at the end is held back here and handed to
+        // vte with the next call, and vte only ever sees whole characters
+        // at its calls' ends.
+        //
+        // Holding bytes back only delays them, never reorders them, so it
+        // is the same in every vte state: in the ground state they would
+        // have printed nothing until the character was complete, and inside
+        // an escape sequence, CSI, OSC or DCS vte only collects bytes 0x80
+        // and up (an OSC's), drops them, or ends a DCS on 0x9C (which vt1k
+        // ignores), one byte at a time, so they act the same a call later.
+        //
+        // vte can still carry one character itself: one cut off just before
+        // the held bytes, which the held bytes' first (a lead byte, never a
+        // continuation) then make invalid. vte prints a single U+FFFD for it
+        // on the next call, as it does when the two arrive together.
+        if self.held_len == 0 {
+            self.advance(bytes);
+        } else {
+            let mut joined = Vec::with_capacity(self.held_len + bytes.len());
+            joined.extend_from_slice(&self.held[..self.held_len]);
+            joined.extend_from_slice(bytes);
+            self.held_len = 0;
+            self.advance(&joined);
+        }
+    }
+
+    /// `bytes` to vte, but for a character they end in the middle of,
+    /// which is held for the next call.
+    fn advance(&mut self, bytes: &[u8]) {
+        let cut = bytes.len() - unfinished_char_len(bytes);
+        self.parser.advance(&mut self.terminal, &bytes[..cut]);
+        let tail = &bytes[cut..];
+        self.held[..tail.len()].copy_from_slice(tail);
+        self.held_len = tail.len();
     }
 
     /// Resize, telling the callbacks of each row the history loses.
@@ -749,6 +795,22 @@ impl<CB: Callbacks> vte::Perform for Terminal<CB> {
             }
             _ => self.callbacks.unhandled_osc(&mut self.screen, params),
         }
+    }
+}
+
+/// How many bytes at the end of `bytes` start a UTF-8 character without
+/// finishing it. A character is at most four bytes, so an unfinished one
+/// is at most three, beginning with the last byte that is not a
+/// continuation byte.
+fn unfinished_char_len(bytes: &[u8]) -> usize {
+    let window = &bytes[bytes.len().saturating_sub(3)..];
+    let Some(start) = window.iter().rposition(|&b| b & 0xc0 != 0x80) else {
+        return 0;
+    };
+    let tail = &window[start..];
+    match core::str::from_utf8(tail) {
+        Err(e) if e.valid_up_to() == 0 && e.error_len().is_none() => tail.len(),
+        _ => 0,
     }
 }
 

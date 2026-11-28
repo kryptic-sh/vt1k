@@ -32,3 +32,13 @@ What is not done yet, and why.
 - **Not checked**: the formatted and diff writers vt100 has
   (`contents_formatted`, `state_diff`, …) are left out, as neither tmxr nor hjkl
   uses them.
+- **Report the vte 0.15.0 `advance_partial_utf8` bug upstream (alacritty/vte)**:
+  awaiting the owner's go-ahead. When a character carried from one `advance`
+  call is completed by the next and the bytes copied with it decode as more than
+  one character before an invalid byte (`valid_bytes > 0` in its `Err` arm), it
+  prints only the first and returns `valid_bytes - old_bytes` as consumed,
+  dropping the rest (`[0x88, 0xCC]` then `[0x81, b'e', 0x83]` loses the `e`);
+  and both of its print paths print a C1 control as a character where the ground
+  state executes it. vt1k works around both in `Parser::process` (an unfinished
+  character is held back), and the parity test cuts vt100's input at a
+  character's start, since vt100 has the same bug.

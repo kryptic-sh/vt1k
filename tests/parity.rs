@@ -464,12 +464,19 @@ fn run(seed: u64) {
                 let _ = writeln!(steps, "process {bytes:?}");
                 // Fed in two pieces at a random byte, to cross sequences.
                 let at = rng.below(bytes.len() as u64 + 1) as usize;
+                // vt100 is cut at a character's start: its vte loses or
+                // misreads a character cut across calls, which vt1k reads
+                // as one call does (tests/split_utf8.rs).
+                let old_at = (0..=at)
+                    .rev()
+                    .find(|&i| bytes.is_char_boundary(i))
+                    .unwrap_or(0);
                 // vt100 first: some input makes it panic (a combining
                 // character after a widened one on a one-column screen),
                 // which ends the session once vt1k has shown it does not.
                 let old_fed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    old.process(&bytes.as_bytes()[..at]);
-                    old.process(&bytes.as_bytes()[at..]);
+                    old.process(&bytes.as_bytes()[..old_at]);
+                    old.process(&bytes.as_bytes()[old_at..]);
                 }));
                 let fed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     new.process(&bytes.as_bytes()[..at]);
