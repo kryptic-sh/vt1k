@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **A character widened by what combines with it (U+FE0F) in the last column
+  stays there, one column wide, and what follows wraps**, as tmux 3.8 does. It
+  moved to the next row's start, as vt100's does, which on the scroll region's
+  bottom row left a wide cell with no second half (or, on a one-row screen, the
+  character only in the history), and on a screen one column wide put the cursor
+  past the screen's width. Widened where it fits, it takes two columns as
+  before.
+
 ### Fixed
 
 - **Output cut across `Parser::process` calls in the middle of a UTF-8 character
@@ -22,9 +32,6 @@ All notable changes to this project are documented here. The format follows
   narrowing resize without reflow, a row of history wider than the screen was
   shown whole, so `Screen::cell` gave cells past the screen's last column; they
   are cut off now (the history itself still keeps them, `Screen::line_cells`).
-- **A character widened by what combines with it (U+FE0F) on a screen one column
-  wide leaves the cursor at the screen's width**, where it went one column past
-  it.
 
 ## [0.1.0] - 2026-10-26
 

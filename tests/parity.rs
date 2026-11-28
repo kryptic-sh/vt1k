@@ -408,6 +408,19 @@ macro_rules! describe {
     }};
 }
 
+/// Whether the character before the cursor, in the last column, was just
+/// widened by U+FE0F and kept one column wide there (where vt1k and vt100
+/// part ways).
+fn kept_narrow(screen: &vt1k::Screen) -> bool {
+    use unicode_width::UnicodeWidthStr;
+    let (row, col) = screen.cursor_position();
+    let cols = screen.size().1.get();
+    col == cols
+        && screen.cell(row, cols - 1).is_some_and(|c| {
+            !c.is_wide() && c.contents().ends_with('\u{fe0f}') && c.contents().width() > 1
+        })
+}
+
 fn size(n: u64) -> NonZeroU16 {
     NonZeroU16::new(n as u16).unwrap_or(NonZeroU16::MIN)
 }
@@ -471,22 +484,51 @@ fn run(seed: u64) {
                     .rev()
                     .find(|&i| bytes.is_char_boundary(i))
                     .unwrap_or(0);
+                // Both are also cut just after each U+FE0F, to see whether
+                // it widened a character in the last column: vt1k keeps it
+                // there one column wide, as tmux does, where vt100 moves it
+                // to the next row (tests/widened.rs), so the two part ways
+                // there and the session ends.
+                let ends: Vec<usize> = bytes
+                    .match_indices('\u{fe0f}')
+                    .map(|(i, m)| i + m.len())
+                    .collect();
+                let cuts = |first: usize| {
+                    let mut c: Vec<usize> = ends.iter().copied().chain([first]).collect();
+                    c.sort_unstable();
+                    c.dedup();
+                    c
+                };
+                let pieces = |cuts: Vec<usize>| {
+                    let mut from = 0;
+                    let mut out: Vec<(&[u8], bool)> = Vec::new();
+                    for to in cuts.into_iter().chain([bytes.len()]) {
+                        out.push((&bytes.as_bytes()[from..to], ends.contains(&to)));
+                        from = to;
+                    }
+                    out
+                };
+                let (new_pieces, old_pieces) = (pieces(cuts(at)), pieces(cuts(old_at)));
                 // vt100 first: some input makes it panic (a combining
                 // character after a widened one on a one-column screen),
                 // which ends the session once vt1k has shown it does not.
                 let old_fed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    old.process(&bytes.as_bytes()[..old_at]);
-                    old.process(&bytes.as_bytes()[old_at..]);
+                    for (piece, _) in &old_pieces {
+                        old.process(piece);
+                    }
                 }));
                 let fed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    new.process(&bytes.as_bytes()[..at]);
-                    new.process(&bytes.as_bytes()[at..]);
+                    let mut parted = false;
+                    for (piece, after_fe0f) in &new_pieces {
+                        new.process(piece);
+                        parted |= *after_fe0f && kept_narrow(new.screen());
+                    }
+                    parted
                 }));
-                assert!(
-                    fed.is_ok(),
-                    "seed {seed} step {step}: vt1k panicked\nsteps:\n{steps}"
-                );
-                if old_fed.is_err() || old.callbacks().1 {
+                let Ok(parted) = fed else {
+                    panic!("seed {seed} step {step}: vt1k panicked\nsteps:\n{steps}");
+                };
+                if parted || old_fed.is_err() || old.callbacks().1 {
                     return;
                 }
                 // vt100 can leave its cursor past the screen's width (a

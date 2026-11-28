@@ -260,43 +260,20 @@ impl<CB: Callbacks> Terminal<CB> {
                 cell.append(c);
             }
             if !was_wide && self.cell(base).is_wide() {
-                // It widened past the row's end: it moves to the next row.
-                let on_row = Self::on_row(self.alternate(), &mut self.callbacks);
-                self.screen.grid_mut().col_wrap(1, false, on_row);
-                let now = self.screen.grid().pos();
-                self.wrap_widened_cell(base, now);
-                if now.col == 0 {
-                    base = now;
+                if base.col + 1 < cols {
+                    // It takes the next column too: the cursor goes past it.
+                    self.screen.grid_mut().col_inc(1);
+                } else if let Some(cell) = self.cell_mut(base) {
+                    // In the last column, with no room for a second half, it
+                    // stays there one column wide and what follows wraps, as
+                    // tmux 3.8's (vt100 moves it to the next row, which on a
+                    // screen's bottom row left half a character).
+                    cell.set_wide(false);
                 }
             }
         }
         let is_wide = self.cell(base).is_wide();
         self.text_cleanup(base, was_wide, is_wide);
-    }
-
-    /// A cell widened by a combining character: moved to the next row's
-    /// start if it no longer fits, the cursor past it.
-    fn wrap_widened_cell(&mut self, old: Pos, now: Pos) {
-        if now.col == 0 {
-            let attrs = self.screen.attrs;
-            let (contents, link) = {
-                let cell = self.cell(old);
-                (alloc::string::String::from(cell.contents()), cell.link())
-            };
-            if let Some(moved) = self.cell_mut(now) {
-                moved.set_contents(&contents, attrs);
-                moved.set_link(link);
-            }
-            if let Some(cell) = self.cell_mut(old) {
-                cell.clear(attrs);
-            }
-            // Past it, but no further than the width on a screen of one
-            // column, where it has only that one.
-            let cols = self.screen.grid().size().cols();
-            self.screen.grid_mut().col_inc(cols.min(2));
-        } else {
-            self.screen.grid_mut().col_inc(1);
-        }
     }
 
     /// After a character went into `base`, the wide characters around it it

@@ -50,16 +50,9 @@ What is not done yet, and why.
 - **A wide character without its second half: needs the owner's call.** Found by
   the parser fuzz target's bounds check, which therefore checks a wide
   character's second half only outside the last column and not once the screen
-  was one column wide. Verified with probes on the tree (2026-11-28), not
-  against tmux:
-  - A character widened by U+FE0F in the last column of the scroll region's
-    bottom row stays there, cut in half (`x\r\nabc❤\u{fe0f}` on 2x4 leaves `❤️`
-    wide in column 3), where on any other row it moves to the next row's start
-    (`abc❤\u{fe0f}` gives `abc\n❤️`): `Terminal::wrap_widened_cell` reads the
-    old cell after `col_wrap` scrolled it away. On a one-row screen the
-    character goes into the history and the screen shows nothing. The parity
-    test passes on it, so vt100 likely does the same (not checked directly), and
-    a fix would need the parity test to look away there.
+  was one column wide. (One widened by U+FE0F in the last column now stays one
+  column wide, as tmux's, so it no longer leaves half a character.) Verified
+  with probes on the tree (2026-11-28), not against tmux:
   - A wide character rewrapped into one column keeps only its first half, and
     rewrapped wider again it still has none (`a日b` at 4 columns, then 1, then
     4: the history row is `a`, `日` with no continuation cell). Giving it back
@@ -67,9 +60,7 @@ What is not done yet, and why.
     tried and moves the cursor where vt100's reflow does not (parity seeds 103
     and 110), so it was left out. Whether a wide character in one column is kept
     (vt100, vt1k's reflow and view) or cleared (`Row::set_truncated` on a
-    narrowing resize) is the question; one widened by U+FE0F on a screen one
-    column wide is kept too, and a screen widened from there without reflow
-    keeps it with no second half beside it.
+    narrowing resize) is the question.
   - Without autowrap, a combining character after one written into the last
     column combines with the cell before it (`CSI ? 7 l`, `abc❤`, U+FE0F on 2x4
     shows `abc\u{fe0f}❤`), since the cursor stays on the last column. Whether

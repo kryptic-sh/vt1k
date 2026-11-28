@@ -207,18 +207,6 @@ impl Cell {
         self.link = 0;
     }
 
-    /// Write `s` as one cell's text.
-    pub(crate) fn set_contents(&mut self, s: &str, attrs: Attrs) {
-        let mut chars = s.chars();
-        let Some(c) = chars.next() else {
-            return;
-        };
-        self.set(c, attrs);
-        for c in chars {
-            self.append(c);
-        }
-    }
-
     /// Add `c`, a character that combines with what is there (a space when
     /// there is nothing), while there is room.
     pub(crate) fn append(&mut self, c: char) {
@@ -250,7 +238,7 @@ impl Cell {
         self.link = 0;
     }
 
-    const fn set_wide(&mut self, wide: bool) {
+    pub(crate) const fn set_wide(&mut self, wide: bool) {
         if wide {
             self.len |= IS_WIDE;
         } else {
