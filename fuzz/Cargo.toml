@@ -1,0 +1,41 @@
+[package]
+name = "vt1k-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "Fuzz targets for vt1k: cargo fuzz run <target>."
+
+[package.metadata]
+cargo-fuzz = true
+
+# Its own workspace, so the main build and the stable toolchain never see
+# libfuzzer-sys.
+[workspace]
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+vt1k = { version = "0.1.0", path = ".." }
+
+[[bin]]
+name = "parser"
+path = "fuzz_targets/parser.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "chunking"
+path = "fuzz_targets/chunking.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "capture"
+path = "fuzz_targets/capture.rs"
+test = false
+doc = false
+bench = false

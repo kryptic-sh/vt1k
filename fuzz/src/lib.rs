@@ -1,0 +1,557 @@
+//! The fuzz targets' bodies, one function per target taking the fuzzer's
+//! bytes. The `fuzz_targets/` binaries only call them, so they build on
+//! stable too, where `tests/replay.rs` runs every seed and regression input
+//! through them.
+//!
+//! Each target checks an invariant (the screen's bounds, the same screen
+//! however the output is split across calls, reads that agree with each
+//! other), not only that nothing panics.
+//!
+//! The inputs start with a few header bytes (the screen's size, options,
+//! where to cut); the rest is the program's output. A seed is those header
+//! bytes and then real terminal output.
+
+use core::num::NonZeroU16;
+
+use vt1k::capture::RowContents;
+use vt1k::{Callbacks, Cell, Parser, Screen};
+
+/// A target's body: the fuzzer's bytes in, a panic for a failure.
+pub type Target = fn(&[u8]);
+
+/// Every target, by name, as `fuzz_targets/` and the replay test know them.
+pub const TARGETS: &[(&str, Target)] = &[
+    ("parser", parser),
+    ("chunking", chunking),
+    ("capture", capture),
+];
+
+/// `data` cut into chunks whose lengths follow `pattern` in turn (empty
+/// chunks included), for the targets that split output across calls.
+fn chunks<'a>(data: &'a [u8], pattern: &[u8]) -> Vec<&'a [u8]> {
+    let mut out = Vec::new();
+    let mut rest = data;
+    let mut i = 0;
+    while !rest.is_empty() {
+        let len = pattern
+            .get(i % pattern.len().max(1))
+            .map_or(rest.len(), |&b| usize::from(b % 32));
+        let (head, tail) = rest.split_at(len.min(rest.len()));
+        out.push(head);
+        rest = tail;
+        i += 1;
+        if out.len() > 4 * data.len() + 8 {
+            out.push(rest);
+            break;
+        }
+    }
+    out
+}
+
+/// A screen size from two header bytes: up to 40 rows of 120 columns.
+fn size(rows: u8, cols: u8) -> (NonZeroU16, NonZeroU16) {
+    let n = |v: u16| NonZeroU16::new(v).unwrap_or(NonZeroU16::MIN);
+    (n(u16::from(rows % 40) + 1), n(u16::from(cols % 120) + 1))
+}
+
+/// Every callback, written down in order, for comparing two parsers.
+#[derive(Debug, Default, PartialEq)]
+struct Log(Vec<String>);
+
+impl Callbacks for Log {
+    fn audible_bell(&mut self, _: &mut Screen) {
+        self.0.push("bell".into());
+    }
+
+    fn visual_bell(&mut self, _: &mut Screen) {
+        self.0.push("visual bell".into());
+    }
+
+    fn resize(&mut self, _: &mut Screen, request: (u16, u16)) {
+        self.0.push(format!("resize {request:?}"));
+    }
+
+    fn set_window_icon_name(&mut self, _: &mut Screen, icon_name: &[u8]) {
+        self.0.push(format!("icon {icon_name:?}"));
+    }
+
+    fn set_window_title(&mut self, _: &mut Screen, title: &[u8]) {
+        self.0.push(format!("title {title:?}"));
+    }
+
+    fn copy_to_clipboard(&mut self, _: &mut Screen, ty: &[u8], data: &[u8]) {
+        self.0.push(format!("copy {ty:?} {data:?}"));
+    }
+
+    fn paste_from_clipboard(&mut self, _: &mut Screen, ty: &[u8]) {
+        self.0.push(format!("paste {ty:?}"));
+    }
+
+    fn unhandled_char(&mut self, _: &mut Screen, c: char) {
+        self.0.push(format!("char {c:?}"));
+    }
+
+    fn unhandled_control(&mut self, _: &mut Screen, b: u8) {
+        self.0.push(format!("control {b}"));
+    }
+
+    fn unhandled_escape(&mut self, _: &mut Screen, i1: Option<u8>, i2: Option<u8>, b: u8) {
+        self.0.push(format!("escape {i1:?} {i2:?} {b}"));
+    }
+
+    fn unhandled_csi(
+        &mut self,
+        _: &mut Screen,
+        i1: Option<u8>,
+        i2: Option<u8>,
+        params: &[&[u16]],
+        c: char,
+    ) {
+        self.0.push(format!("csi {i1:?} {i2:?} {params:?} {c:?}"));
+    }
+
+    fn unhandled_osc(&mut self, _: &mut Screen, params: &[&[u8]]) {
+        self.0.push(format!("osc {params:?}"));
+    }
+
+    fn on_scroll(&mut self, contents: RowContents<'_>, alternate_screen: bool) {
+        self.0.push(format!(
+            "scroll {alternate_screen} {} {:?}",
+            contents.wrapped(),
+            contents.cells()
+        ));
+    }
+}
+
+/// The screen stays inside itself: the cursor on it (its column at most
+/// the width, where a character just went into the last), every cell of
+/// it there and none past it, each wide character's second half beside it
+/// (with `halves`; see docs/backlog.md for where a wide character loses
+/// its second half: in the last column, and once the screen was one
+/// column wide), the view no further back than the history, which is no longer
+/// than it may be, and the tab stops and scroll region on the screen.
+fn check_bounds(screen: &Screen, halves: bool) {
+    let (rows, cols) = screen.size();
+    let (rows, cols) = (rows.get(), cols.get());
+    let (r, c) = screen.cursor_position();
+    assert!(
+        r < rows && c <= cols,
+        "cursor {r},{c} outside {rows}x{cols}"
+    );
+    assert_eq!(screen.rows(0, cols).count(), usize::from(rows));
+    assert!(screen.cell(rows, 0).is_none() && screen.cell(0, cols).is_none());
+    for r in 0..rows {
+        for c in 0..cols {
+            let cell = screen
+                .cell(r, c)
+                .unwrap_or_else(|| panic!("no cell {r},{c} in {rows}x{cols}"));
+            if halves && cell.is_wide() && c + 1 < cols {
+                assert!(
+                    screen
+                        .cell(r, c + 1)
+                        .is_some_and(Cell::is_wide_continuation),
+                    "wide {r},{c} has no second half in {rows}x{cols}"
+                );
+            }
+            if cell.is_wide_continuation() {
+                assert!(
+                    c > 0 && screen.cell(r, c - 1).is_some_and(Cell::is_wide),
+                    "second half {r},{c} has no first in {rows}x{cols}"
+                );
+            }
+        }
+    }
+    assert!(screen.scrollback() <= screen.scrollback_len());
+    assert!(screen.scrollback_len() <= screen.scrollback_capacity());
+    assert!(screen.tab_stops().all(|t| t < cols));
+    let (top, bottom) = screen.scroll_region();
+    assert!(
+        top <= bottom && bottom < rows,
+        "region {top}..{bottom} in {rows}"
+    );
+}
+
+/// A host that does what the program asks for: resizes the screen from
+/// inside the parser (`CSI 8 ; rows ; cols t`), and reads every row lost.
+/// It notes whether the screen was ever one column wide.
+struct Host {
+    one_column: bool,
+}
+
+impl Callbacks for Host {
+    fn resize(&mut self, screen: &mut Screen, (rows, cols): (u16, u16)) {
+        let n = |v: u16, max: u16| NonZeroU16::new(v.clamp(1, max)).unwrap_or(NonZeroU16::MIN);
+        screen.set_size(n(rows, 60), n(cols, 150));
+        self.one_column |= screen.size().1.get() == 1;
+    }
+
+    fn on_scroll(&mut self, contents: RowContents<'_>, _: bool) {
+        let cells = contents.cells();
+        assert!(cells.len() <= usize::from(u16::MAX));
+        let _ = contents.wrapped();
+    }
+}
+
+/// The parser over any output at any size: after every piece of it, and
+/// every resize between pieces, the screen stays inside itself
+/// ([`check_bounds`]).
+///
+/// Header: rows, columns, options (bit 0 reflow, bit 1 history, bit 2 no
+/// alternate screen), two more sizes, four cut lengths. A cut length's
+/// bit 7 resizes after its piece (bit 6 through [`Parser::set_size`],
+/// otherwise [`Screen::set_size`]), and bit 5 scrolls the view back.
+pub fn parser(data: &[u8]) {
+    let &[
+        rows,
+        cols,
+        options,
+        r1,
+        c1,
+        r2,
+        c2,
+        p0,
+        p1,
+        p2,
+        p3,
+        ref rest @ ..,
+    ] = data
+    else {
+        return;
+    };
+    let (rows, cols) = size(rows, cols);
+    let history = if options & 2 != 0 { 32 } else { 0 };
+    let one_column = cols.get() == 1;
+    let mut p = Parser::new_with_callbacks(rows, cols, history, Host { one_column });
+    p.screen_mut().set_reflow(options & 1 != 0);
+    p.screen_mut().set_alternate_allowed(options & 4 == 0);
+    let pattern = [p0, p1, p2, p3];
+    let sizes = [size(r1, c1), size(r2, c2)];
+    // A wide character in one column has no second half, and keeps none
+    // when the screen widens (docs/backlog.md).
+    let halves = |p: &Parser<Host>| !p.callbacks().one_column;
+    for (i, piece) in chunks(rest, &pattern).into_iter().enumerate() {
+        p.process(piece);
+        check_bounds(p.screen(), halves(&p));
+        let cut = pattern[i % pattern.len()];
+        if cut & 0x80 != 0 {
+            let (rows, cols) = sizes[i / pattern.len() % sizes.len()];
+            if cut & 0x40 != 0 {
+                p.set_size(rows, cols);
+            } else {
+                p.screen_mut().set_size(rows, cols);
+            }
+            p.callbacks_mut().one_column |= cols.get() == 1;
+            check_bounds(p.screen(), halves(&p));
+        }
+        if cut & 0x20 != 0 {
+            p.screen_mut().set_scrollback(usize::from(cut % 8));
+            check_bounds(p.screen(), halves(&p));
+        }
+    }
+}
+
+/// What one parser made of some output, to compare: every callback, the
+/// public reads (text, cursor, modes, tab stops), and the whole screen's
+/// state (its `Debug`: every cell, the history, the saved cursor), each
+/// once at the end and again after a last piece shows what the parser
+/// itself still held.
+#[derive(Debug, PartialEq)]
+struct Seen {
+    log: Log,
+    reads: [String; 2],
+    state: [String; 2],
+}
+
+fn reads(s: &Screen) -> String {
+    format!(
+        "{:?} cursor {:?} {:?} {:?} alternate {} {:?} modes {:?} {:?} tabs {:?}",
+        s.contents(),
+        s.cursor_position(),
+        s.cursor_style(),
+        s.alternate_saved(),
+        s.alternate_screen(),
+        (s.scrollback_len(), s.scroll_region(), s.origin_mode()),
+        (
+            s.application_keypad(),
+            s.application_cursor(),
+            s.hide_cursor(),
+            s.insert_mode(),
+            s.autowrap(),
+            s.bracketed_paste(),
+            s.mouse_protocol_mode(),
+            s.mouse_protocol_encoding(),
+            s.mouse_utf8(),
+        ),
+        (
+            s.focus_reports(),
+            s.cursor_blinking(),
+            s.cursor_very_visible(),
+            s.fgcolor(),
+            s.bgcolor(),
+        ),
+        s.tab_stops().collect::<Vec<_>>(),
+    )
+}
+
+fn feed(rows: NonZeroU16, cols: NonZeroU16, options: u8, pieces: &[&[u8]]) -> Seen {
+    let history = if options & 2 != 0 { 16 } else { 0 };
+    let mut p = Parser::new_with_callbacks(rows, cols, history, Log::default());
+    p.screen_mut().set_reflow(options & 1 != 0);
+    p.screen_mut().set_alternate_allowed(options & 4 == 0);
+    for piece in pieces {
+        p.process(piece);
+    }
+    let (read, state) = (reads(p.screen()), format!("{:?}", p.screen()));
+    // What the vte parser and any bytes held back still hold, shown: CAN
+    // ends any sequence, then a character.
+    p.process(b"\x18x");
+    let (_, log) = p.screen_and_callbacks_mut();
+    Seen {
+        log: core::mem::take(log),
+        reads: [read, reads(p.screen())],
+        state: [state, format!("{:?}", p.screen())],
+    }
+}
+
+/// Output fed in one call and cut into pieces at fuzzer-chosen points gives
+/// the same screen, every cell, cursor, mode and history row, the same
+/// callbacks in the same order, and the same parser state after.
+///
+/// Header: rows, columns, options (as [`parser`]'s), four cut lengths.
+pub fn chunking(data: &[u8]) {
+    let &[rows, cols, options, p0, p1, p2, p3, ref rest @ ..] = data else {
+        return;
+    };
+    let (rows, cols) = size(rows, cols);
+    let whole = feed(rows, cols, options, &[rest]);
+    let cut = feed(rows, cols, options, &chunks(rest, &[p0, p1, p2, p3]));
+    assert_eq!(whole.log, cut.log, "callbacks differ");
+    assert_eq!(whole.reads, cut.reads, "screens read differently");
+    assert_eq!(whole.state, cut.state, "screens' state differs");
+}
+
+/// The rows lost to the history's end, of the normal screen.
+#[derive(Default)]
+struct Lost(Vec<(Vec<Cell>, bool)>);
+
+impl Callbacks for Lost {
+    fn on_scroll(&mut self, contents: RowContents<'_>, alternate_screen: bool) {
+        if !alternate_screen {
+            self.0
+                .push((contents.cells().into_owned(), contents.wrapped()));
+        }
+    }
+}
+
+/// `cells` without the blank cells at its end, as a row of history keeps
+/// it.
+fn used(cells: &[Cell]) -> &[Cell] {
+    let blank = Cell::default();
+    let end = cells.iter().rposition(|c| *c != blank).map_or(0, |i| i + 1);
+    &cells[..end]
+}
+
+/// Whether the output holds a full reset (`ESC c`, with anything vte lets
+/// stand between them), which drops the history without telling the
+/// callbacks.
+fn has_full_reset(output: &[u8]) -> bool {
+    let mut escape = false;
+    for &b in output {
+        match b {
+            0x1b => escape = true,
+            b'c' if escape => return true,
+            0x00..=0x17 | 0x19 | 0x1c..=0x1f | 0x7f..=0xff if escape => {}
+            _ => escape = false,
+        }
+    }
+    false
+}
+
+/// A row's text as [`Screen::rows`] promises it, from its cells: `width`
+/// columns from `start`, blanks between text kept and trailing ones not,
+/// a wide character's second half left out.
+fn text_of(screen: &Screen, row: u16, start: u16, width: u16) -> String {
+    let cols = screen.size().1.get();
+    let end = start.saturating_add(width).min(cols);
+    let mut out = String::new();
+    let mut written = start;
+    let mut after_wide = false;
+    for col in start..end {
+        let Some(cell) = screen.cell(row, col) else {
+            break;
+        };
+        if after_wide {
+            after_wide = false;
+            continue;
+        }
+        after_wide = cell.is_wide();
+        if cell.has_contents() {
+            out.extend((written..col).map(|_| ' '));
+            out.push_str(cell.contents());
+            written = col + if cell.is_wide() { 2 } else { 1 };
+        }
+    }
+    out
+}
+
+/// Every read of one screen, over the ranges `picks` choose (any `u16`,
+/// past the screen too): none panics, each row's text is its cells' text,
+/// [`Screen::contents`] is the rows joined, [`Screen::contents_between`]
+/// is the rows it spans joined the same way, and the cells the screen
+/// shows are those of the lines [`Screen::line_cells`] numbers.
+fn check_reads(screen: &Screen, picks: [u16; 4]) {
+    let (rows, cols) = screen.size();
+    let (rows, cols) = (rows.get(), cols.get());
+    let [a, b, c, d] = picks;
+
+    for (start, width) in [(0, cols), (a, b), (a % cols, b % (cols + 1))] {
+        let texts: Vec<String> = screen.rows(start, width).collect();
+        assert_eq!(texts.len(), usize::from(rows));
+        for (r, text) in (0..rows).zip(&texts) {
+            assert_eq!(
+                *text,
+                text_of(screen, r, start, width),
+                "row {r} from {start}, {width}"
+            );
+        }
+    }
+
+    // `contents`: the rows, a newline after each but a wrapped one (and
+    // for an empty row a wrapped one runs into), trailing newlines left
+    // out.
+    let mut joined = String::new();
+    let mut wrapping = false;
+    for (r, text) in (0..rows).zip(screen.rows(0, cols)) {
+        if text.is_empty() && wrapping {
+            joined.push('\n');
+        }
+        joined.push_str(&text);
+        wrapping = screen.row_wrapped(r);
+        if !wrapping {
+            joined.push('\n');
+        }
+    }
+    assert_eq!(screen.contents(), joined.trim_end_matches('\n'));
+
+    // `contents_between`, anywhere: within the screen, the start row's
+    // text from its column, the rows between, and the end row's up to its
+    // column, a newline after each row but a wrapped one.
+    for (r1, c1, r2, c2) in [(a, b, c, d), (a % rows, b % cols, c % rows, d % (cols + 1))] {
+        let between = screen.contents_between(r1, c1, r2, c2);
+        if r2 >= rows || c1 >= cols || c2 > cols {
+            continue;
+        }
+        let expected = match r1.cmp(&r2) {
+            core::cmp::Ordering::Less => {
+                let mut out = text_of(screen, r1, c1, cols - c1);
+                for r in r1..r2 {
+                    if r > r1 {
+                        out.push_str(&text_of(screen, r, 0, cols));
+                    }
+                    if !screen.row_wrapped(r) {
+                        out.push('\n');
+                    }
+                }
+                out.push_str(&text_of(screen, r2, 0, c2));
+                out
+            }
+            core::cmp::Ordering::Equal if c1 < c2 => text_of(screen, r1, c1, c2 - c1),
+            _ => String::new(),
+        };
+        assert_eq!(between, expected, "between {r1},{c1} and {r2},{c2}");
+    }
+
+    // The view shows lines `len - scrollback` on; a row of history holds
+    // only its cells up to the last written, the rest blank.
+    let len = screen.scrollback_len();
+    let first = len - screen.scrollback();
+    for r in 0..rows {
+        let line = first + usize::from(r);
+        let cells = screen
+            .line_cells(line)
+            .unwrap_or_else(|| panic!("no line {line} for row {r}"));
+        for col in 0..cols {
+            let shown = screen
+                .cell(r, col)
+                .unwrap_or_else(|| panic!("no cell {r},{col}"));
+            let blank = Cell::default();
+            let kept = cells.get(usize::from(col)).unwrap_or(&blank);
+            assert_eq!(shown, kept, "cell {r},{col} against line {line}");
+        }
+        assert_eq!(screen.row_wrapped(r), screen.line_wrapped(line), "row {r}");
+    }
+    assert!(screen.line_cells(len + usize::from(rows)).is_none());
+    let _ = screen.line_cells(usize::from(a) * usize::from(b));
+    let _ = screen.line_wrapped(usize::from(c) * usize::from(d));
+
+    assert_eq!(
+        screen.normal_screen_row_cells(a).is_some(),
+        screen.alternate_screen() && a < rows
+    );
+    let _ = screen.normal_screen_row_wrapped(a);
+}
+
+/// The screen's reads after any output, over any ranges: they never panic
+/// and agree with each other ([`check_reads`]), at the bottom and with the
+/// view scrolled back; and the rows lost to the history's end
+/// ([`vt1k::capture`]), followed by the history, are the same rows
+/// whatever the history keeps (two parsers keeping different amounts,
+/// unless a full reset drops a history silently; read on the normal
+/// screen).
+///
+/// Header: rows, columns, two history sizes, four range bytes, a view
+/// offset.
+pub fn capture(data: &[u8]) {
+    let &[rows, cols, h1, h2, a, b, c, d, view, ref rest @ ..] = data else {
+        return;
+    };
+    let (rows, cols) = size(rows, cols);
+    let h1 = usize::from(h1 % 8);
+    let h2 = h1 + 1 + usize::from(h2 % 32);
+    let mut small = Parser::new_with_callbacks(rows, cols, h1, Lost::default());
+    let mut large = Parser::new_with_callbacks(rows, cols, h2, Lost::default());
+    small.process(rest);
+    large.process(rest);
+
+    // Small numbers, or (bit 7) ones near `u16::MAX`.
+    let picks = [a, b, c, d].map(|v| {
+        if v & 0x80 == 0 {
+            u16::from(v)
+        } else {
+            u16::MAX - u16::from(v & 0x7f)
+        }
+    });
+    for p in [&small, &large] {
+        check_reads(p.screen(), picks);
+        let mut screen = p.screen().clone();
+        for back in [1, usize::from(view), usize::MAX] {
+            screen.set_scrollback(back);
+            check_reads(&screen, picks);
+        }
+    }
+
+    let lines = |p: &Parser<Lost>| {
+        let screen = p.screen();
+        let history = (0..screen.scrollback_len()).map(|i| {
+            let cells = screen.line_cells(i).unwrap_or_default();
+            (used(&cells).to_vec(), screen.line_wrapped(i))
+        });
+        let lost = p
+            .callbacks()
+            .0
+            .iter()
+            .map(|(cells, w)| (used(cells).to_vec(), *w));
+        lost.chain(history).collect::<Vec<_>>()
+    };
+    // The alternate screen hides the normal screen's history.
+    if !has_full_reset(rest) && !small.screen().alternate_screen() {
+        assert_eq!(
+            lines(&small),
+            lines(&large),
+            "rows lost and kept, history {h1} and {h2}"
+        );
+    }
+    let (s, l) = (small.screen(), large.screen());
+    assert_eq!(s.contents(), l.contents());
+    assert_eq!(s.cursor_position(), l.cursor_position());
+}

@@ -66,6 +66,26 @@ jobs:
         env:
           VT1K_PARITY_CASES: "3000"
 
+  # The fuzz crate (fuzz/, its own workspace) on stable: formatted, lint
+  # clean, and every committed seed and regression input through its target,
+  # so a crash a fuzzer found stays fixed. The fuzzing is fuzz.yml.
+  fuzz-replay:
+    name: fuzz targets replay
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: stable
+          components: clippy, rustfmt
+          cache: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - run: cargo fmt --manifest-path fuzz/Cargo.toml --all --check
+      - run: cargo clippy --manifest-path fuzz/Cargo.toml --all-targets -- -D warnings
+      - run: cargo test --manifest-path fuzz/Cargo.toml
+
   deny:
     name: cargo-deny
     runs-on: ubuntu-latest
@@ -88,7 +108,7 @@ jobs:
 
   publish-github-release:
     name: Publish GitHub Release
-    needs: [fmt, clippy, test, deny, package]
+    needs: [fmt, clippy, test, fuzz-replay, deny, package]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
