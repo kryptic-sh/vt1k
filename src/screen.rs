@@ -371,7 +371,12 @@ impl Screen {
                     .take(usize::from(end_row - start_row) + 1)
                 {
                     if i == usize::from(start_row) {
-                        row.write_contents(&mut out, start_col, cols - start_col, false);
+                        row.write_contents(
+                            &mut out,
+                            start_col,
+                            cols.saturating_sub(start_col),
+                            false,
+                        );
                         if !row.wrapped() {
                             out.push('\n');
                         }

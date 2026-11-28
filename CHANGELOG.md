@@ -15,6 +15,9 @@ All notable changes to this project are documented here. The format follows
   control completed that way (`\xc2` then `\x85`) as a character instead of
   executing it, so REP after it repeated the character before. The parser now
   holds an unfinished character back until the next call.
+- **`Screen::contents_between` no longer panics on a start column past the
+  screen's width** (with the end on a later row): the start row then gives
+  nothing, as any other range past the screen does.
 
 ## [0.1.0] - 2026-10-26
 
