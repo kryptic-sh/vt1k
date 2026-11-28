@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-28
+
 ### Changed
 
 - **A character widened by what combines with it (U+FE0F) in the last column
@@ -77,5 +79,6 @@ All notable changes to this project are documented here. The format follows
   column, overwriting it, and a wide character that does not fit is left out, as
   tmux's screen_write_cell.
 
-[Unreleased]: https://github.com/kryptic-sh/vt1k/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/kryptic-sh/vt1k/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/kryptic-sh/vt1k/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/kryptic-sh/vt1k/releases/tag/v0.1.0
