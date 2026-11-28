@@ -18,6 +18,10 @@ All notable changes to this project are documented here. The format follows
 - **`Screen::contents_between` no longer panics on a start column past the
   screen's width** (with the end on a later row): the start row then gives
   nothing, as any other range past the screen does.
+- **The view scrolled back shows the history as wide as the screen.** After a
+  narrowing resize without reflow, a row of history wider than the screen was
+  shown whole, so `Screen::cell` gave cells past the screen's last column; they
+  are cut off now (the history itself still keeps them, `Screen::line_cells`).
 
 ## [0.1.0] - 2026-10-26
 

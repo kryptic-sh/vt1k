@@ -155,6 +155,13 @@ impl Row {
         }
     }
 
+    /// Drop the cells past `len`, keeping whether it wraps and a wide
+    /// character cut in half (unlike [`Row::truncate`]).
+    pub fn cut(&mut self, len: u16) {
+        self.cells.truncate(usize::from(len));
+        self.end = self.end.min(self.cells.len());
+    }
+
     pub fn truncate(&mut self, len: u16) {
         self.cells.truncate(usize::from(len));
         self.end = self.end.min(self.cells.len());

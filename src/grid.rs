@@ -333,7 +333,10 @@ impl Grid {
                 .skip(first)
                 .take(usize::from(size.rows()))
                 .map(|packed| {
+                    // Cut to the width where it is wider (after a
+                    // narrowing resize), as vt100's view shows it.
                     let mut row = packed.unpack();
+                    row.cut(size.cols());
                     row.grow(size.cols(), Cell::new());
                     row
                 }),
