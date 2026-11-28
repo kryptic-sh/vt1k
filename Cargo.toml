@@ -7,7 +7,6 @@ rust-version = "1.95"
 license = "MIT"
 description = "A terminal emulator's screen: escape sequences in, cells, history and modes out"
 repository = "https://github.com/kryptic-sh/vt1k"
-homepage = "https://github.com/kryptic-sh/vt1k"
 readme = "README.md"
 keywords = ["terminal", "vt100", "emulator", "ansi"]
 categories = ["command-line-interface"]
