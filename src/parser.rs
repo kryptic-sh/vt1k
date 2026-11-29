@@ -8,6 +8,7 @@ use crate::Screen;
 use crate::attrs::Attrs;
 use crate::capture::RowContents;
 use crate::grid::{Pos, Size};
+use crate::idle::{Idle, unfinished_char_len};
 use crate::screen::{
     MODE_ALTERNATE_SCREEN, MODE_APPLICATION_CURSOR, MODE_APPLICATION_KEYPAD, MODE_BRACKETED_PASTE,
     MODE_CURSOR_BLINK, MODE_CURSOR_VERY_VISIBLE, MODE_FOCUS, MODE_HIDE_CURSOR, MODE_INSERT,
@@ -28,6 +29,8 @@ pub struct Parser<CB: Callbacks = ()> {
     /// [`Parser::process`]); `held_len` bytes of it.
     held: [u8; 3],
     held_len: usize,
+    /// What vte holds, followed from the bytes it is given.
+    idle: Idle,
     terminal: Terminal<CB>,
 }
 
@@ -41,6 +44,12 @@ impl Parser {
         scrollback: usize,
     ) -> Self {
         Self::new_with_callbacks(rows, cols, scrollback, ())
+    }
+
+    /// A parser going on from `screen`, as [`Parser::from_screen_with_callbacks`].
+    #[must_use]
+    pub fn from_screen(screen: Screen) -> Self {
+        Self::from_screen_with_callbacks(screen, ())
     }
 }
 
@@ -61,15 +70,32 @@ impl<CB: Callbacks> Parser<CB> {
         scrollback: usize,
         callbacks: CB,
     ) -> Self {
+        Self::from_screen_with_callbacks(Screen::new(Size { rows, cols }, scrollback), callbacks)
+    }
+
+    /// A parser going on from `screen` (a deserialized one, say), telling
+    /// `callbacks`. Its escape-sequence parser starts afresh, so output
+    /// fed to it reads as it would have read after the output that gave
+    /// `screen` only where that output left the parser idle
+    /// ([`Parser::is_idle`]).
+    pub fn from_screen_with_callbacks(screen: Screen, callbacks: CB) -> Self {
         Self {
             parser: vte::Parser::new(),
             held: [0; 3],
             held_len: 0,
-            terminal: Terminal {
-                screen: Screen::new(Size { rows, cols }, scrollback),
-                callbacks,
-            },
+            idle: Idle::default(),
+            terminal: Terminal { screen, callbacks },
         }
+    }
+
+    /// No escape sequence and no UTF-8 character is open: the output so far
+    /// ended where a parser built afresh from the screen
+    /// ([`Parser::from_screen_with_callbacks`]) reads what follows as this
+    /// one would. vte keeps its state to itself, so it is followed from
+    /// the bytes vte is given (a transcription of vte's state machine).
+    #[must_use]
+    pub const fn is_idle(&self) -> bool {
+        self.held_len == 0 && self.idle.is_idle()
     }
 
     /// Feed `bytes` of output. Output cut anywhere across calls reads as
@@ -110,6 +136,7 @@ impl<CB: Callbacks> Parser<CB> {
     /// which is held for the next call.
     fn advance(&mut self, bytes: &[u8]) {
         let cut = bytes.len() - unfinished_char_len(bytes);
+        self.idle.advance(&bytes[..cut]);
         self.parser.advance(&mut self.terminal, &bytes[..cut]);
         let tail = &bytes[cut..];
         self.held[..tail.len()].copy_from_slice(tail);
@@ -775,22 +802,6 @@ impl<CB: Callbacks> vte::Perform for Terminal<CB> {
             }
             _ => self.callbacks.unhandled_osc(&mut self.screen, params),
         }
-    }
-}
-
-/// How many bytes at the end of `bytes` start a UTF-8 character without
-/// finishing it. A character is at most four bytes, so an unfinished one
-/// is at most three, beginning with the last byte that is not a
-/// continuation byte.
-fn unfinished_char_len(bytes: &[u8]) -> usize {
-    let window = &bytes[bytes.len().saturating_sub(3)..];
-    let Some(start) = window.iter().rposition(|&b| b & 0xc0 != 0x80) else {
-        return 0;
-    };
-    let tail = &window[start..];
-    match core::str::from_utf8(tail) {
-        Err(e) if e.valid_up_to() == 0 && e.error_len().is_none() => tail.len(),
-        _ => 0,
     }
 }
 

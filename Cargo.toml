@@ -12,10 +12,12 @@ keywords = ["terminal", "vt100", "emulator", "ansi"]
 categories = ["command-line-interface"]
 
 [dependencies]
+serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc"], optional = true }
 unicode-width = "0.2.2"
 vte = { version = "0.15", default-features = false }
 
 [dev-dependencies]
+postcard = { version = "1.2.0", default-features = false, features = ["alloc"] }
 vt100 = { git = "https://github.com/kryptic-sh/vt100-rust", rev = "51c4c7addeb13ababcfa2a9aef1051964eeeaa22" }
 
 [lints.clippy]
@@ -27,3 +29,6 @@ manual_let_else = "warn"
 map_unwrap_or = "warn"
 use_self = "warn"
 redundant_pub_crate = "warn"
+
+[features]
+serde = ["dep:serde"]

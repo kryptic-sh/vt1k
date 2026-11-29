@@ -14,9 +14,13 @@ const BLINK: u16 = 1 << 8;
 const HIDDEN: u16 = 1 << 9;
 const STRIKETHROUGH: u16 = 1 << 10;
 const OVERLINE: u16 = 1 << 11;
+#[cfg(feature = "serde")]
+const ALL: u16 =
+    INTENSITY | ITALIC | INVERSE | UNDERLINE | BLINK | HIDDEN | STRIKETHROUGH | OVERLINE;
 
 /// Colours and text attributes, as SGR sets them.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Attrs {
     pub fg: Color,
     pub bg: Color,
@@ -114,6 +118,20 @@ impl Attrs {
 
     pub fn set_overline(&mut self, on: bool) {
         self.set(OVERLINE, on);
+    }
+
+    /// Its mode is one SGR can give: no bits beyond those named, an
+    /// underline style that has a number, and not both bold and dim.
+    #[cfg(feature = "serde")]
+    pub(crate) fn check(&self) -> Result<(), &'static str> {
+        let underline = (self.mode & UNDERLINE) >> UNDERLINE_SHIFT;
+        if self.mode & !ALL != 0
+            || UnderlineStyle::from_sgr(underline).is_none()
+            || self.mode & INTENSITY == INTENSITY
+        {
+            return Err("attributes no SGR gives");
+        }
+        Ok(())
     }
 
     fn set(&mut self, bit: u16, on: bool) {

@@ -14,7 +14,7 @@ const LEN_BITS: u8 = 0b0001_1111;
 
 /// One cell: its text, how it is drawn and the hyperlink it was written
 /// under.
-#[derive(Clone, Debug, Eq)]
+#[derive(Clone, Eq)]
 pub struct Cell {
     contents: [u8; CONTENT_BYTES],
     /// The content's byte count, and the wide flags.
@@ -34,6 +34,19 @@ impl PartialEq for Cell {
             && self.attrs == other.attrs
             && self.link == other.link
             && self.contents_bytes() == other.contents_bytes()
+    }
+}
+
+/// Its text, not the bytes past it, which equal cells may differ in (as
+/// [`PartialEq`] compares them).
+impl core::fmt::Debug for Cell {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Cell")
+            .field("contents", &self.contents())
+            .field("len", &self.len)
+            .field("attrs", &self.attrs)
+            .field("link", &self.link)
+            .finish()
     }
 }
 
@@ -252,5 +265,130 @@ impl Cell {
         } else {
             self.len &= !IS_WIDE_CONTINUATION;
         }
+    }
+
+    /// A length byte a cell can have: a content's byte count that fits,
+    /// and no flags but the wide ones.
+    #[cfg(feature = "serde")]
+    pub(crate) const fn check_raw_len(raw_len: u8) -> Result<(), &'static str> {
+        if Self::content_len(raw_len) > CONTENT_BYTES
+            || raw_len & !(LEN_BITS | IS_WIDE | IS_WIDE_CONTINUATION) != 0
+        {
+            return Err("a cell's length byte is not one a cell has");
+        }
+        Ok(())
+    }
+
+    /// It is a cell the screen could have written: as
+    /// [`Self::check_raw_len`], its text whole characters, and attributes
+    /// SGR gives.
+    #[cfg(feature = "serde")]
+    pub(crate) fn check(&self) -> Result<(), &'static str> {
+        Self::check_raw_len(self.len)?;
+        if core::str::from_utf8(self.contents_bytes()).is_err() {
+            return Err("a cell's text is not UTF-8");
+        }
+        self.attrs.check()
+    }
+}
+
+/// A cell as it is serialized: its text, its wide flags (the length
+/// byte's), attributes and link.
+#[cfg(feature = "serde")]
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename = "Cell")]
+struct CellData<T> {
+    text: T,
+    flags: u8,
+    attrs: Attrs,
+    link: u16,
+}
+
+#[cfg(feature = "serde")]
+impl serde::Serialize for Cell {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        CellData {
+            text: self.contents(),
+            flags: self.len & !LEN_BITS,
+            attrs: self.attrs,
+            link: self.link,
+        }
+        .serialize(serializer)
+    }
+}
+
+/// Refuses a cell no screen writes: text too long or not UTF-8, a flag
+/// no cell has, or attributes no SGR gives.
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for Cell {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let data = CellData::<alloc::string::String>::deserialize(deserializer)?;
+        let text = data.text.as_bytes();
+        let len = u8::try_from(text.len())
+            .ok()
+            .filter(|&n| n & !LEN_BITS == 0 && data.flags & LEN_BITS == 0)
+            .ok_or_else(|| serde::de::Error::custom("a cell's text is too long"))?;
+        let cell = Self::from_parts(text, len | data.flags, data.attrs, data.link);
+        cell.check().map_err(serde::de::Error::custom)?;
+        Ok(cell)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(feature = "serde")]
+    use alloc::string::String;
+
+    use super::Cell;
+    #[cfg(feature = "serde")]
+    use super::{CellData, IS_WIDE, IS_WIDE_CONTINUATION, LEN_BITS};
+    use crate::attrs::Attrs;
+
+    /// Equal cells print the same, whatever was in them before.
+    #[test]
+    fn equal_cells_debug_the_same() {
+        let mut cell = Cell::new();
+        cell.set('日', Attrs::new());
+        cell.set('a', Attrs::new());
+        let mut fresh = Cell::new();
+        fresh.set('a', Attrs::new());
+        assert_eq!(cell, fresh);
+        assert_eq!(alloc::format!("{cell:?}"), alloc::format!("{fresh:?}"));
+    }
+
+    #[cfg(feature = "serde")]
+    fn load(text: &str, flags: u8, attrs: Attrs) -> Result<Cell, postcard::Error> {
+        let data = CellData {
+            text: String::from(text),
+            flags,
+            attrs,
+            link: 1,
+        };
+        postcard::from_bytes(&postcard::to_allocvec(&data).unwrap())
+    }
+
+    /// A cell loads as it was.
+    #[cfg(feature = "serde")]
+    #[test]
+    fn a_cell_loads_as_it_was() {
+        let mut cell = Cell::new();
+        cell.set('日', Attrs::new());
+        cell.append('\u{301}');
+        cell.set_link(1);
+        let bytes = postcard::to_allocvec(&cell).unwrap();
+        assert_eq!(postcard::from_bytes::<Cell>(&bytes).unwrap(), cell);
+        assert!(load("日", IS_WIDE, Attrs::new()).unwrap().is_wide());
+        assert!(load("", IS_WIDE_CONTINUATION, Attrs::new()).is_ok());
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn a_cell_no_screen_writes_is_refused() {
+        let mut bad = Attrs::new();
+        bad.mode = 1 << 15;
+        assert!(load(&"x".repeat(21), 0, Attrs::new()).is_err(), "text");
+        assert!(load("x", 0b0010_0000, Attrs::new()).is_err(), "flag");
+        assert!(load("x", 1 & LEN_BITS, Attrs::new()).is_err(), "length");
+        assert!(load("x", 0, bad).is_err(), "attributes");
     }
 }

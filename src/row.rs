@@ -7,7 +7,8 @@ use crate::attrs::Attrs;
 
 /// A row of cells, and whether its text goes on into the next row (a
 /// soft wrap).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Row {
     cells: Vec<Cell>,
     /// Every cell from here on is blank (`Cell::new`), so [`Row::used`]
@@ -33,6 +34,37 @@ impl Row {
             cells,
             wrapped,
         }
+    }
+
+    /// It is a row of a screen `cols` wide: that many cells, none past
+    /// its end written, and as [`Row::check_halves`].
+    #[cfg(feature = "serde")]
+    pub(crate) fn check(&self, cols: u16) -> Result<(), &'static str> {
+        if self.cells.len() != usize::from(cols) {
+            return Err("a row is not as wide as its screen");
+        }
+        self.check_halves()?;
+        if self
+            .cells
+            .get(self.end..)
+            .is_none_or(|rest| !rest.iter().all(Cell::is_default))
+        {
+            return Err("a row has cells written past its end");
+        }
+        Ok(())
+    }
+
+    /// Each wide character's second half is just after a first half.
+    #[cfg(feature = "serde")]
+    pub(crate) fn check_halves(&self) -> Result<(), &'static str> {
+        let mut after_wide = false;
+        for cell in &self.cells {
+            if cell.is_wide_continuation() && !after_wide {
+                return Err("a wide character's second half has no first");
+            }
+            after_wide = cell.is_wide();
+        }
+        Ok(())
     }
 
     pub fn into_cells(self) -> Vec<Cell> {
@@ -248,5 +280,27 @@ impl Row {
         if prev_col == start && wrapping {
             out.push('\n');
         }
+    }
+}
+
+#[cfg(all(test, feature = "serde"))]
+mod tests {
+    use super::Row;
+    use crate::attrs::Attrs;
+
+    #[test]
+    fn a_row_is_as_wide_as_its_screen_and_blank_past_its_end() {
+        let mut row = Row::new(4);
+        row.get_mut(1).unwrap().set('x', Attrs::new());
+        assert_eq!(row.check(4), Ok(()));
+        assert!(row.check(5).is_err(), "too narrow");
+        assert!(row.check(3).is_err(), "too wide");
+        row.end = 1;
+        assert!(row.check(4).is_err(), "written past its end");
+        row.end = 4;
+        row.get_mut(3).unwrap().set_wide_continuation(true);
+        assert!(row.check(4).is_err(), "a second half alone");
+        row.get_mut(2).unwrap().set('日', Attrs::new());
+        assert_eq!(row.check(4), Ok(()));
     }
 }

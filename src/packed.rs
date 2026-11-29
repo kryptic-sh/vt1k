@@ -22,8 +22,54 @@ const HEADER_BYTES: usize = 1 + 2 + 2;
 const WRAPPED: u8 = 0b1;
 
 /// One row of history, packed.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(try_from = "Box<[u8]>")
+)]
 pub struct PackedRow(Box<[u8]>);
+
+/// Refuses bytes that are not a row [`PackedRow::pack`] gives: too short
+/// for the counts they hold, a cell no screen writes, a wide character's
+/// second half with no first, or anything packing the row they unpack to
+/// would not give back byte for byte (a stray flag, a colour's unused
+/// bytes, runs out of order or not merged, blank cells at the end).
+#[cfg(feature = "serde")]
+impl TryFrom<Box<[u8]>> for PackedRow {
+    type Error = &'static str;
+
+    fn try_from(data: Box<[u8]>) -> Result<Self, Self::Error> {
+        const MALFORMED: &str = "a packed row's lengths do not add up";
+        if data.len() < HEADER_BYTES {
+            return Err(MALFORMED);
+        }
+        let row = Self(data);
+        let lens_end = HEADER_BYTES + row.cells();
+        let text_at = row
+            .runs()
+            .checked_mul(RUN_BYTES)
+            .map(|runs| lens_end + runs)
+            .ok_or(MALFORMED)?;
+        let lens = row.0.get(HEADER_BYTES..lens_end).ok_or(MALFORMED)?;
+        for &len in lens {
+            Cell::check_raw_len(len)?;
+        }
+        let text: usize = lens.iter().map(|&len| Cell::content_len(len)).sum();
+        if text_at.checked_add(text) != Some(row.0.len()) {
+            return Err(MALFORMED);
+        }
+        let unpacked = row.unpack();
+        for cell in unpacked.as_slice() {
+            cell.check()?;
+        }
+        unpacked.check_halves()?;
+        if Self::pack(&unpacked) != row {
+            return Err("a packed row is not as packing gives it");
+        }
+        Ok(row)
+    }
+}
 
 impl PackedRow {
     /// `row`'s cells up to the last that is not blank, packed, and the row
@@ -145,5 +191,79 @@ const fn colour_of(b: &[u8]) -> Color {
         1 => Color::Idx(b[1]),
         2 => Color::Rgb(b[1], b[2], b[3]),
         _ => Color::Default,
+    }
+}
+
+/// Bytes that are not a row packing gives are refused.
+#[cfg(all(test, feature = "serde"))]
+mod tests {
+    use alloc::boxed::Box;
+    use alloc::vec::Vec;
+
+    use super::{HEADER_BYTES, PackedRow, RUN_BYTES};
+    use crate::attrs::Attrs;
+    use crate::row::Row;
+    use crate::{Cell, Color};
+
+    /// `ab` in red then `c` plain, wrapping: two runs.
+    fn packed() -> Vec<u8> {
+        let mut red = Attrs::new();
+        red.fg = Color::Idx(1);
+        let mut cells = alloc::vec![Cell::new(); 3];
+        cells[0].set('a', red);
+        cells[1].set('b', red);
+        cells[2].set('c', Attrs::new());
+        PackedRow::pack(&Row::from_cells(cells, true)).0.into_vec()
+    }
+
+    fn load(bytes: Vec<u8>) -> Result<PackedRow, &'static str> {
+        PackedRow::try_from(bytes.into_boxed_slice())
+    }
+
+    /// What is broken, and how.
+    type Break = (&'static str, fn(&mut Vec<u8>));
+
+    #[test]
+    fn a_packed_row_loads() {
+        let bytes = packed();
+        assert_eq!(load(bytes.clone()).map(|r| r.0), Ok(Box::from(bytes)));
+    }
+
+    #[test]
+    fn bytes_packing_does_not_give_are_refused() {
+        let lens = HEADER_BYTES;
+        let runs = lens + 3;
+        let text = runs + 2 * RUN_BYTES;
+        let breaks: &[Break] = &[
+            ("shorter than its header", |b| b.truncate(HEADER_BYTES - 1)),
+            ("a byte short", |b| {
+                b.pop();
+            }),
+            ("a byte over", |b| b.push(b'x')),
+            ("more cells than bytes", |b| b[1] = 0xff),
+            ("more runs than bytes", |b| b[3] = 0xff),
+            ("a flag no row has", |b| b[0] |= 0b10),
+            ("a cell's length byte", |b| b[HEADER_BYTES] |= 0b0010_0000),
+            ("a run not from the start", |b| b[HEADER_BYTES + 3] = 1),
+            ("runs out of order", |b| b[HEADER_BYTES + 3 + RUN_BYTES] = 0),
+            ("a colour's unused byte", |b| b[HEADER_BYTES + 3 + 6] = 1),
+            ("an unknown colour", |b| b[HEADER_BYTES + 3 + 4] = 3),
+            ("attributes no SGR gives", |b| {
+                b[HEADER_BYTES + 3 + 17] = 0x80
+            }),
+            ("text not UTF-8", |b| {
+                b[HEADER_BYTES + 3 + 2 * RUN_BYTES] = 0xff
+            }),
+            ("a blank cell at the end", |b| {
+                b[1] = 4;
+                b.insert(HEADER_BYTES + 3, 0);
+            }),
+        ];
+        assert_eq!(packed().len(), text + 3);
+        for (what, break_it) in breaks {
+            let mut bytes = packed();
+            break_it(&mut bytes);
+            assert!(load(bytes).is_err(), "{what} loaded");
+        }
     }
 }

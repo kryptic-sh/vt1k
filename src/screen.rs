@@ -6,8 +6,12 @@ use crate::attrs::Attrs;
 use crate::grid::{Grid, Pos, Reflow, Size};
 use crate::{Cell, Color};
 
+#[cfg(feature = "serde")]
+mod snapshot;
+
 /// The xterm mouse reporting a program asked for.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum MouseProtocolMode {
     /// No reports.
     #[default]
@@ -36,6 +40,7 @@ pub enum MouseProtocolEncoding {
 
 /// The cursor's shape, as DECSCUSR (`CSI n SP q`) sets it.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum CursorStyle {
     /// The terminal's own.
     #[default]
@@ -81,6 +86,7 @@ impl CursorStyle {
 /// An OSC 8 hyperlink: where it points, and the `id` that joins the
 /// pieces of one link broken up.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Hyperlink {
     /// Where the link points.
     pub uri: String,
@@ -110,10 +116,31 @@ pub const MODE_CURSOR_VERY_VISIBLE: u16 = 1 << 9;
 pub const MODE_MOUSE_UTF8: u16 = 1 << 10;
 /// The SGR mouse encoding set (1006).
 pub const MODE_MOUSE_SGR: u16 = 1 << 11;
+#[cfg(feature = "serde")]
+pub const MODES: u16 = MODE_APPLICATION_KEYPAD
+    | MODE_APPLICATION_CURSOR
+    | MODE_HIDE_CURSOR
+    | MODE_ALTERNATE_SCREEN
+    | MODE_BRACKETED_PASTE
+    | MODE_INSERT
+    | MODE_NO_WRAP
+    | MODE_FOCUS
+    | MODE_CURSOR_BLINK
+    | MODE_CURSOR_VERY_VISIBLE
+    | MODE_MOUSE_UTF8
+    | MODE_MOUSE_SGR;
 
 /// The terminal's state: the normal screen with its history, the
 /// alternate screen, the pen, modes and hyperlinks.
-#[derive(Clone, Debug)]
+///
+/// With the `serde` feature it serializes, all of it, and deserializes,
+/// refusing what no screen could hold (a cursor off its grid, rows not as
+/// wide as the screen, a history longer than its limit, a row of history
+/// that does not unpack). The serialized form is this version of vt1k's
+/// own, with nothing in it to tell versions apart: one written by another
+/// version may be refused, or read as something else, so a host keeping
+/// it past an upgrade puts a version of its own beside it.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Screen {
     pub(crate) grid: Grid,
     pub(crate) alternate_grid: Grid,

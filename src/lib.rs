@@ -8,6 +8,11 @@
 //! screen can be rewrapped on a width change ([`Screen::set_reflow`]).
 //! What the screen does not keep is handed to [`Callbacks`].
 //!
+//! With the `serde` feature (off by default) a [`Screen`] serializes and
+//! deserializes, and [`Parser::from_screen`] goes on from one: exactly so
+//! where the output it was taken after left the parser idle
+//! ([`Parser::is_idle`]).
+//!
 //! ```
 //! use core::num::NonZeroU16;
 //!
@@ -30,6 +35,7 @@ pub mod capture;
 mod cell;
 mod color;
 mod grid;
+mod idle;
 mod packed;
 mod parser;
 mod row;

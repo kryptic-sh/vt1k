@@ -6,6 +6,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **An optional `serde` feature, off by default: `Screen` serializes and
+  deserializes**, all of it (both grids, the history and its packed rows, the
+  cursor and the saved cursor, the pen, hyperlinks, modes, tab stops, the last
+  character for REP, the reflow and alternate-screen options), as do the public
+  types it holds (`Cell`, `Color`, `Hyperlink`, `CursorStyle`,
+  `MouseProtocolMode`, `Reflow`). Deserializing checks what it reads and refuses
+  a screen breaking its own invariants (a cursor off its grid, rows not as wide
+  as the screen, a history longer than its limit, a row of history that does not
+  unpack) with an error rather than a later panic. The serialized form is this
+  version's own and carries no version: a host keeping it across an upgrade adds
+  its own.
+- **`Parser::from_screen` and `Parser::from_screen_with_callbacks`** build a
+  parser going on from a screen, a deserialized one say, with a fresh
+  escape-sequence parser.
+- **`Parser::is_idle`**: no escape sequence and no UTF-8 character is open, so a
+  parser built from the screen at that point reads the rest of the output as
+  this one would. vte keeps its state private, so the parser follows it with a
+  transcription of vte 0.15's state machine.
+- **`Screen` implements `PartialEq` and `Eq`.**
+
+### Changed
+
+- **A `Cell`'s `Debug` shows its text**, not its whole byte buffer, whose bytes
+  past the text equal cells may differ in.
+
 ## [0.1.1] - 2026-11-28
 
 ### Changed

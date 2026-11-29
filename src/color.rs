@@ -2,6 +2,7 @@
 
 /// A cell's foreground, background or underline colour.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Color {
     /// The terminal's own colour.
     #[default]

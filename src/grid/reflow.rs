@@ -12,6 +12,7 @@ use crate::row::Row;
 /// screen's), the line its first cell is on after it, numbered the same
 /// way; `None` for one that fell off the history.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Reflow {
     /// Each line's new number.
     pub lines: Vec<Option<usize>>,
@@ -119,7 +120,12 @@ impl super::Grid {
         let dropped = match &mut self.history {
             Some(h) => {
                 let dropped = history.saturating_sub(h.capacity);
-                h.unbounded_len = (h.unbounded_len + history).saturating_sub(old_history);
+                // Saturating, as `scroll_up` counts it, so a loaded history
+                // at its limit cannot overflow.
+                h.unbounded_len = h
+                    .unbounded_len
+                    .saturating_add(history)
+                    .saturating_sub(old_history);
                 h.offset = 0;
                 h.view.clear();
                 h.rows = rows.iter().skip(dropped).map(PackedRow::pack).collect();

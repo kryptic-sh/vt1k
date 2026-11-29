@@ -14,6 +14,7 @@ use crate::packed::PackedRow;
 use crate::row::Row;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Size {
     pub rows: core::num::NonZeroU16,
     pub cols: core::num::NonZeroU16,
@@ -30,13 +31,15 @@ impl Size {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Pos {
     pub row: u16,
     pub col: u16,
 }
 
 /// The rows that scrolled off the top, oldest first, packed.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 struct History {
     rows: VecDeque<PackedRow>,
     capacity: usize,
@@ -46,11 +49,14 @@ struct History {
     /// back as the screen grows taller.
     unbounded_len: usize,
     /// The rows a scrolled-back view shows, unpacked and as wide as the
-    /// screen; empty while the view is at the bottom.
+    /// screen; empty while the view is at the bottom. Not serialized: it
+    /// is made again from the rest ([`Grid::restore_view`]).
+    #[cfg_attr(feature = "serde", serde(skip))]
     view: Vec<Row>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Grid {
     size: Size,
     pos: Pos,
@@ -110,6 +116,60 @@ impl Grid {
 
     pub const fn size(&self) -> Size {
         self.size
+    }
+
+    /// The grid has its rows ([`Grid::allocate_rows`]).
+    #[cfg(feature = "serde")]
+    pub const fn has_rows(&self) -> bool {
+        !self.rows.is_empty()
+    }
+
+    #[cfg(feature = "serde")]
+    pub const fn has_history(&self) -> bool {
+        self.history.is_some()
+    }
+
+    /// It is a grid as the screen keeps one: a row for each of its rows,
+    /// each as wide as it (or none, where it keeps no history, for an
+    /// alternate screen not yet shown); the cursor and the saved cursor on
+    /// it (a column up to its width, where a character just went into the
+    /// last); the scroll region on it; and the history no longer than its
+    /// capacity, scrolled back no further than its length.
+    #[cfg(feature = "serde")]
+    pub fn check(&self) -> Result<(), &'static str> {
+        let (rows, cols) = (self.size.rows(), self.size.cols());
+        if self.rows.len() != usize::from(rows) && (self.has_rows() || self.has_history()) {
+            return Err("a grid's rows are not as many as its height");
+        }
+        for row in &self.rows {
+            row.check(cols)?;
+        }
+        for pos in [self.pos, self.saved_pos] {
+            if pos.row >= rows || pos.col > cols {
+                return Err("a cursor is outside its grid");
+            }
+        }
+        if self.scroll_top > self.scroll_bottom || self.scroll_bottom >= rows {
+            return Err("a scroll region is outside its grid");
+        }
+        if let Some(h) = &self.history
+            && (h.rows.len() > h.capacity
+                || h.offset > h.rows.len()
+                || h.unbounded_len < h.rows.len())
+        {
+            return Err("a history is longer than it may be");
+        }
+        Ok(())
+    }
+
+    /// The rows a scrolled-back view shows made again, after the grid was
+    /// deserialized without them.
+    #[cfg(feature = "serde")]
+    pub fn restore_view(&mut self) {
+        let size = self.size;
+        if let Some(history) = &mut self.history {
+            Self::refresh_view(history, size);
+        }
     }
 
     /// Resize, keeping the cursor's place from the bottom: fewer rows take
@@ -663,5 +723,99 @@ impl Grid {
 
     fn col_clamp(&mut self) {
         self.pos.col = self.pos.col.min(self.size.cols() - 1);
+    }
+}
+
+/// Each invariant [`Grid::check`] holds, broken in a grid that is
+/// otherwise real.
+#[cfg(all(test, feature = "serde"))]
+mod tests {
+    use super::{Grid, Pos, Size};
+    use crate::capture::RowContents;
+
+    /// Three rows of eight with history, two rows of it kept.
+    fn grid() -> Grid {
+        let n = |v| core::num::NonZeroU16::new(v).unwrap();
+        let mut grid = Grid::new(
+            Size {
+                rows: n(3),
+                cols: n(8),
+            },
+            Some(4),
+        );
+        grid.allocate_rows();
+        let mut row = 0;
+        for _ in 0..4 {
+            if let Some(cell) = grid.drawing_cell_mut(Pos { row, col: 0 }) {
+                cell.set('x', crate::attrs::Attrs::new());
+            }
+            row = (row + 1).min(2);
+            grid.row_inc_scroll(1, |_: RowContents<'_>| {});
+        }
+        grid
+    }
+
+    /// What is broken, and how.
+    type Break = (&'static str, fn(&mut Grid));
+
+    #[test]
+    fn the_grid_unbroken_passes() {
+        let g = grid();
+        assert!(g.history_len() > 0);
+        assert_eq!(g.check(), Ok(()));
+    }
+
+    #[test]
+    fn a_broken_grid_is_refused() {
+        let breaks: &[Break] = &[
+            ("cursor row", |g| g.pos.row = 3),
+            ("cursor column", |g| g.pos.col = 9),
+            ("saved cursor row", |g| g.saved_pos.row = 3),
+            ("saved cursor column", |g| g.saved_pos.col = 9),
+            ("scroll region's bottom", |g| g.scroll_bottom = 3),
+            ("scroll region upside down", |g| {
+                (g.scroll_top, g.scroll_bottom) = (2, 1);
+            }),
+            ("too few rows", |g| {
+                g.rows.pop();
+            }),
+            ("no rows, with a history", |g| g.rows.clear()),
+            ("a row too narrow", |g| g.rows[1].cut(7)),
+            ("history over capacity", |g| {
+                g.history.as_mut().unwrap().capacity = 1;
+            }),
+            ("view past the history", |g| {
+                g.history.as_mut().unwrap().offset = 3;
+            }),
+            ("history longer than unbounded", |g| {
+                g.history.as_mut().unwrap().unbounded_len = 1;
+            }),
+        ];
+        for (what, break_it) in breaks {
+            let mut g = grid();
+            break_it(&mut g);
+            assert!(g.check().is_err(), "{what} passed");
+        }
+    }
+
+    /// The count of rows a history would hold is any `usize` a snapshot
+    /// gives; a reflow saturates it as scrolling does.
+    #[test]
+    fn a_history_counted_to_its_limit_reflows() {
+        let mut g = grid();
+        g.history.as_mut().unwrap().unbounded_len = usize::MAX;
+        assert_eq!(g.check(), Ok(()));
+        g.reflow(4);
+        assert_eq!(g.history_offset(), 0);
+        assert!(g.history.as_ref().unwrap().unbounded_len > 0);
+    }
+
+    /// An alternate screen not yet shown has no rows, and keeps no history.
+    #[test]
+    fn a_grid_without_history_may_have_no_rows() {
+        let mut g = grid();
+        g.history = None;
+        g.rows.clear();
+        assert_eq!(g.check(), Ok(()));
     }
 }

@@ -1,0 +1,170 @@
+//! [`Screen`] serialized and deserialized, with the `serde` feature.
+
+use alloc::vec::Vec;
+
+use super::{CursorStyle, Hyperlink, MODE_ALTERNATE_SCREEN, MODES, MouseProtocolMode, Screen};
+use crate::attrs::Attrs;
+use crate::grid::{Grid, Reflow};
+
+/// [`Screen`]'s fields as they are serialized, in order; serde's remote
+/// derive builds a `Screen` from them, so the two lists cannot drift.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(remote = "Screen", rename = "Screen")]
+struct Fields {
+    grid: Grid,
+    alternate_grid: Grid,
+    attrs: Attrs,
+    saved_attrs: Attrs,
+    link: u16,
+    hyperlinks: Vec<Option<Hyperlink>>,
+    reflow: bool,
+    reflowed: Option<Reflow>,
+    modes: u16,
+    mouse_protocol_mode: MouseProtocolMode,
+    cursor_style: CursorStyle,
+    last_char: Option<char>,
+    tabs: Vec<bool>,
+    alternate_saved: Option<(u16, u16)>,
+    alternate_saved_attrs: Attrs,
+    alternate_allowed: bool,
+}
+
+impl serde::Serialize for Screen {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Fields::serialize(self, serializer)
+    }
+}
+
+/// Refuses what no screen could hold, as [`Screen`] says.
+impl<'de> serde::Deserialize<'de> for Screen {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut screen = Fields::deserialize(deserializer)?;
+        screen.check().map_err(serde::de::Error::custom)?;
+        screen.grid.restore_view();
+        Ok(screen)
+    }
+}
+
+impl Screen {
+    /// It is a screen the parser could have left: each grid as
+    /// [`Grid::check`] wants it, the history the normal screen's alone, the
+    /// alternate screen's rows there while it shows, the two screens the
+    /// same size (but while the alternate screen shows with reflow on,
+    /// which resizes the normal screen only once it goes), a tab stop flag
+    /// a column, the pen's hyperlink one it holds, and attributes and
+    /// modes the program can set.
+    fn check(&self) -> Result<(), &'static str> {
+        self.grid.check()?;
+        self.alternate_grid.check()?;
+        if !self.grid.has_history() || self.alternate_grid.has_history() {
+            return Err("a history is on the wrong screen");
+        }
+        let alternate = self.mode(MODE_ALTERNATE_SCREEN);
+        if alternate && !self.alternate_grid.has_rows() {
+            return Err("the alternate screen shows with no rows");
+        }
+        if self.grid.size() != self.alternate_grid.size() && !(alternate && self.reflow) {
+            return Err("the screens are not the same size");
+        }
+        if self.tabs.len() != usize::from(self.alternate_grid.size().cols()) {
+            return Err("the tab stops are not as many as the columns");
+        }
+        if self.link != 0
+            && self
+                .hyperlinks
+                .get(usize::from(self.link) - 1)
+                .is_none_or(Option::is_none)
+        {
+            return Err("the pen's hyperlink is not one the screen holds");
+        }
+        for attrs in [self.attrs, self.saved_attrs, self.alternate_saved_attrs] {
+            attrs.check()?;
+        }
+        if self.modes & !MODES != 0 {
+            return Err("a mode no program can set");
+        }
+        Ok(())
+    }
+}
+
+/// Each invariant [`Screen::check`] holds, broken in a screen that is
+/// otherwise real, and refused on the way back in; those of the types under
+/// it are broken in their own modules' tests, whose fields only they can
+/// reach.
+#[cfg(test)]
+mod tests {
+    use core::num::NonZeroU16;
+
+    use super::{MODE_ALTERNATE_SCREEN, Screen};
+    use crate::Parser;
+    use crate::grid::Size;
+
+    /// A screen with history and the alternate screen shown once.
+    fn screen() -> Screen {
+        let n = |v| NonZeroU16::new(v).unwrap();
+        let mut p = Parser::new(n(3), n(8), 4);
+        p.process(b"\x1b[31;1mred\x1b[m\r\none\r\ntwo\r\nthree\r\n");
+        p.process(b"\x1b[?1049h\x1b[?1049l");
+        p.screen().clone()
+    }
+
+    fn reload(screen: &Screen) -> Result<Screen, postcard::Error> {
+        postcard::from_bytes(&postcard::to_allocvec(screen).unwrap())
+    }
+
+    /// The screen as it is loads, so each refusal below is its one change.
+    /// What is broken, and how.
+    type Break = (&'static str, fn(&mut Screen));
+
+    #[test]
+    fn the_screen_unbroken_loads() {
+        let s = screen();
+        assert!(s.scrollback_len() > 0 && s.alternate_grid.has_rows());
+        assert_eq!(reload(&s).unwrap(), s);
+    }
+
+    #[test]
+    fn a_broken_screen_is_refused() {
+        let breaks: &[Break] = &[
+            // One of a grid's own, to show they are checked.
+            ("cursor off the grid", |s| s.grid.col_inc(9)),
+            ("history on the alternate screen", |s| {
+                s.alternate_grid = s.grid.clone();
+            }),
+            ("alternate screen shown without rows", |s| {
+                s.alternate_grid = crate::grid::Grid::new(s.grid.size(), None);
+                s.set_mode(MODE_ALTERNATE_SCREEN);
+            }),
+            ("screens' sizes", |s| {
+                let rows = NonZeroU16::new(2).unwrap();
+                let cols = s.grid.size().cols;
+                s.alternate_grid.set_size(Size { rows, cols }, |_| {});
+            }),
+            ("tab stops", |s| s.tabs.push(false)),
+            ("pen's hyperlink", |s| s.link = 1),
+            ("pen's attributes", |s| s.attrs.mode = 1 << 15),
+            ("saved attributes", |s| s.saved_attrs.mode = 1 << 15),
+            ("alternate screen's attributes", |s| {
+                s.alternate_saved_attrs.mode = 1 << 15;
+            }),
+            ("modes", |s| s.modes = 1 << 15),
+        ];
+        for (what, break_it) in breaks {
+            let mut s = screen();
+            break_it(&mut s);
+            assert!(reload(&s).is_err(), "{what} loaded");
+        }
+    }
+
+    /// The one time the screens' sizes differ: resized with reflow on while
+    /// the alternate screen shows.
+    #[test]
+    fn screens_of_two_sizes_load_while_the_alternate_screen_shows_with_reflow() {
+        let mut s = screen();
+        s.set_reflow(true);
+        s.alternate_on(1049);
+        s.set_size(NonZeroU16::new(2).unwrap(), NonZeroU16::new(5).unwrap());
+        assert_ne!(s.grid.size(), s.alternate_grid.size());
+        assert_eq!(reload(&s).unwrap(), s);
+    }
+}
