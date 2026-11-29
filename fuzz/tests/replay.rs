@@ -58,53 +58,64 @@ fn every_snapshot_load_seed_loads() {
 }
 
 /// A snapshot_load regression input's name says why it is refused, and
-/// `repairs` undoes that: each input is refused, and loads once repaired,
-/// so it is refused for that reason and no other. A repair gives every
-/// candidate it finds; one of them must load.
-type Repair = fn(&[u8]) -> Vec<Vec<u8>>;
+/// its check here shows that reason: postcard drops the message a refusal
+/// gives, so each check takes the input apart instead.
+type Reason = fn(&[u8]);
 
 #[test]
 fn every_snapshot_load_regression_is_refused_for_its_reason() {
-    let repairs: &[(&str, Repair)] = &[(
-        // A cell of one byte of text with the second-half flag, which the
-        // screen only sets on an emptied cell (found by the fuzzer when the
-        // check was only that a first half comes before): cleared, the
-        // cell is plain.
-        "second-half-with-text",
-        |data| {
-            (2..data.len())
-                .filter(|&i| data[i - 2] == 1 && data[i] == 0x40)
-                .map(|i| {
-                    let mut fixed = data.to_vec();
-                    fixed[i] = 0;
-                    fixed
-                })
-                .collect()
-        },
-    )];
+    let reasons: &[(&str, Reason)] =
+        &[("second-half-alone-with-text", second_half_alone_with_text)];
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("regressions/snapshot_load");
     let mut checked = 0;
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_str().unwrap();
         let data = std::fs::read(&path).unwrap();
-        let (_, repair) = repairs
+        let (_, reason) = reasons
             .iter()
             .find(|(n, _)| *n == name)
-            .unwrap_or_else(|| panic!("{name} has no repair"));
+            .unwrap_or_else(|| panic!("{name} has no reason checked"));
         assert!(
             postcard::take_from_bytes::<Screen>(&data).is_err(),
             "{name} loads"
         );
-        assert!(
-            repair(&data)
-                .iter()
-                .any(|fixed| postcard::take_from_bytes::<Screen>(fixed).is_ok()),
-            "{name} repaired still does not load"
-        );
+        reason(&data);
         checked += 1;
     }
-    assert_eq!(checked, repairs.len());
+    assert_eq!(checked, reasons.len());
+}
+
+/// One cell, a byte of text with the second-half flag (0x40), after a cell
+/// that is not a first half: it breaks two checks, and each refuses it.
+/// The cell alone, through `Cell`'s own deserialization (which checks the
+/// cell and not the row), is refused, and loads without the flag: the
+/// cell's own check refuses a second half holding text. The screen with
+/// the cell's text cleared, its flag kept, is still refused: the row's
+/// check refuses a second half with no first. Without the flag it loads,
+/// so nothing else in it is refused.
+fn second_half_alone_with_text(data: &[u8]) {
+    let cells: Vec<usize> = (2..data.len())
+        .filter(|&i| data[i - 2] == 1 && data[i] == 0x40)
+        .collect();
+    let [at] = cells[..] else {
+        panic!("not one candidate cell: {cells:?}");
+    };
+    let cell = &data[at - 2..];
+    let mut plain = cell.to_vec();
+    plain[2] = 0;
+    assert!(postcard::take_from_bytes::<vt1k::Cell>(cell).is_err());
+    assert!(postcard::take_from_bytes::<vt1k::Cell>(&plain).is_ok());
+
+    let mut emptied = data.to_vec();
+    emptied.remove(at - 1);
+    emptied[at - 2] = 0;
+    assert!(postcard::take_from_bytes::<vt1k::Cell>(&emptied[at - 2..]).is_ok());
+    assert!(postcard::take_from_bytes::<Screen>(&emptied).is_err());
+
+    let mut unflagged = data.to_vec();
+    unflagged[at] = 0;
+    assert!(postcard::take_from_bytes::<Screen>(&unflagged).is_ok());
 }
 
 #[test]
