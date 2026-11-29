@@ -61,14 +61,13 @@ impl Screen {
     /// it holds, attributes and modes the program can set, and a last
     /// character (for REP) that takes columns.
     ///
-    /// Screens the parser can leave are refused all the same, and make a
-    /// host replay instead: the two screens' sizes apart with reflow off,
-    /// which turning reflow off while the alternate screen shows after a
-    /// resize leads to, whether it still shows or has gone. `alternate_off`
-    /// resizes the normal screen only with reflow on, so once the alternate
-    /// screen goes the tab stops are not as many as the normal screen's
-    /// columns, and a tab or back tab panics (docs/backlog.md). Loading the
-    /// state before that would let more output reach the panic.
+    /// A screen the parser can leave is refused all the same, and makes a
+    /// host replay instead: the alternate screen showing with the two
+    /// screens' sizes apart and reflow off, which turning reflow off while
+    /// it shows after a resize leads to. Leaving the alternate screen gives
+    /// the normal screen its size again whatever reflow is, so the state is
+    /// not known to break anything; loading it waits on the snapshot fuzz
+    /// targets showing so (docs/backlog.md).
     fn check(&self) -> Result<(), &'static str> {
         self.grid.check()?;
         self.alternate_grid.check()?;
@@ -237,8 +236,8 @@ mod tests {
 
     /// The screens' sizes differ, resized with reflow on while the
     /// alternate screen shows: they load while it shows with reflow on, and
-    /// are refused once reflow is off, while it still shows and once it has
-    /// gone, as leaving it then makes a tab panic.
+    /// are refused once reflow is off while it still shows; leaving it
+    /// gives the normal screen the size again, and that loads.
     #[test]
     fn screens_of_two_sizes_load_only_while_the_alternate_screen_shows_with_reflow() {
         let mut s = screen();
@@ -250,9 +249,10 @@ mod tests {
         s.set_reflow(false);
         assert_eq!(s.check(), Err("the screens are not the same size"));
         assert!(reload(&s).is_err());
-        s.alternate_off(1049);
+        s.alternate_off(1049, |_| {});
         assert!(!s.alternate_screen());
-        assert_eq!(s.check(), Err("the screens are not the same size"));
+        assert_eq!(s.grid.size(), s.alternate_grid.size());
+        assert_eq!(reload(&s).unwrap(), s);
     }
 
     /// A screen with a reflow pending that dropped lines off its history:
@@ -301,7 +301,7 @@ mod tests {
         s.alternate_on(1049);
         s.set_size(n(3), n(3));
         assert!(s.reflowed.is_none());
-        s.alternate_off(1049);
+        s.alternate_off(1049, |_| {});
         assert!(s.reflowed.is_some());
         cases.push(s);
 

@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `Screen::pending_reflow`, what `Screen::take_reflow` would take, read without
+  taking it, so a host can ask whether a reflow is pending through `&Screen`.
+
+### Fixed
+
+- Leaving the alternate screen after it was resized gives the normal screen the
+  new size whatever `Screen::set_reflow` is now (cut and padded with reflow
+  off), as tmux does. With reflow turned off while the alternate screen showed,
+  the normal screen kept its old size, and a tab (`HT`) or back tab (`CBT`) then
+  panicked on tab stops narrower than the screen.
+- Rows the normal screen's history loses when it takes a new size on leaving the
+  alternate screen (a resize while it showed, with reflow on) reach
+  `Callbacks::on_scroll`, as a resize's do; they went untold, so a host counting
+  lost lines through it fell behind.
+- A full reset (`ESC c`) while the alternate screen shows makes the new screen
+  the size the host last set, not the normal screen's older size from before a
+  resize with reflow on.
+
 ## [0.2.2] - 2026-11-29
 
 ### Fixed

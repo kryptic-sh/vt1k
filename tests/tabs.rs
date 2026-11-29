@@ -83,3 +83,22 @@ fn a_new_width_or_a_reset_resets_them() {
     p.screen_mut().reset_tab_stops();
     assert_eq!(p.screen().tab_stops().collect::<Vec<_>>(), [8, 16]);
 }
+
+/// Reflow turned off while the alternate screen shows at a new size: the
+/// normal screen still takes that size on the way back, so its tab stops
+/// cover its columns and HT and CBT stay on the screen.
+#[test]
+fn leaving_the_alternate_screen_after_reflow_goes_off_keeps_the_stops() {
+    let n = |v| NonZeroU16::new(v).unwrap();
+    for keys in [&b"\x1b[3g\t"[..], b"\x1b[3g\x1b[999C\x1b[Z"] {
+        let mut p = vt1k::Parser::new(n(24), n(80), 0);
+        p.screen_mut().set_reflow(true);
+        p.process(b"\x1b[?1049h");
+        p.set_size(n(24), n(40));
+        p.screen_mut().set_reflow(false);
+        p.process(b"\x1b[?1049l");
+        assert_eq!(p.screen().size(), (n(24), n(40)));
+        p.process(keys);
+        assert!(col(&p) < 40);
+    }
+}

@@ -373,9 +373,11 @@ impl<CB: Callbacks> Terminal<CB> {
     /// A full reset (`ESC c`): a new screen, which keeps the cursor's
     /// shape (not its blinking) and the cursor 1049 saved, as tmux's, and
     /// what the host set of it (reflow, whether the alternate screen may be
-    /// used).
+    /// used). It takes the size of the screen in view, the one the host
+    /// last set: while the alternate screen shows after a resize with
+    /// reflow on, the normal screen still has its old size.
     fn ris(&mut self) {
-        let size = self.screen.grid.size();
+        let size = self.screen.grid().size();
         let history = self.screen.grid.history_capacity();
         let old = core::mem::replace(&mut self.screen, Screen::new(size, history));
         self.screen.cursor_style = old.cursor_style;
@@ -445,7 +447,9 @@ impl<CB: Callbacks> Terminal<CB> {
                 ([25], true) => screen.clear_mode(MODE_HIDE_CURSOR),
                 ([25], false) => screen.set_mode(MODE_HIDE_CURSOR),
                 ([mode @ (47 | 1047 | 1049)], true) => screen.alternate_on(*mode),
-                ([mode @ (47 | 1047 | 1049)], false) => screen.alternate_off(*mode),
+                ([mode @ (47 | 1047 | 1049)], false) => {
+                    screen.alternate_off(*mode, Self::on_row(false, &mut self.callbacks));
+                }
                 // The mouse modes as tmux's input_csi_dispatch_sm_private /
                 // _rm_private: setting 1001 is not taken, and resetting any of
                 // 1000 to 1003 stops whichever is set.

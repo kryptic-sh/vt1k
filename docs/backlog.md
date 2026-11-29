@@ -102,23 +102,15 @@ whose inputs changed, judged from the PR's changed files. Not started.
 
 ## Screen
 
-- **`Screen::tab` and `Screen::back_tab` panic once the screens' sizes part.**
-  (2026-11-29, reproduced on `main`.) A parser 24x80, `set_reflow(true)`, feed
-  `\x1b[?1049h`, `Parser::set_size(24, 40)`, `set_reflow(false)`, then feed
-  `\x1b[?1049l\x1b[3g\t`: the alternate screen goes without resizing the normal
-  screen (reflow is off by then), the tab stops are 40 (the alternate screen's
-  width) on an 80-column screen, and `tab` panics at `self.tabs[c]`, "the len is
-  40 but the index is 40". `\x1b[?1049l\x1b[3g\x1b[999C\x1b[Z` panics the same
-  way in `back_tab` (index 78). A serialized screen in that state is refused
-  ("the screens are not the same size"), so a host replays instead. A fix would
-  resize the normal screen on the way back whatever reflow is now, or keep the
-  tab stops as wide as the widest screen.
-- **`Parser::ris` builds the new screen at the normal screen's size.**
-  (2026-11-29, reproduced on `main`.) While the alternate screen shows at
-  another size (reflow on, resized while it showed), `ESC c` gives a screen of
-  the normal screen's old size: 24x80 after a resize to 10x40, so the screen no
-  longer matches the terminal the host sized. It would take the alternate
-  screen's size while it shows (the size the host last set).
+- **A deserialized screen refuses two sizes while the alternate screen shows
+  with reflow off.** (2026-11-29.) `Screen::check` refuses it ("the screens are
+  not the same size"), so a host replays instead. The state comes from turning
+  reflow off while the alternate screen shows after a resize, and since
+  `alternate_off` resizes the normal screen whatever reflow is, nothing known
+  breaks in it: loading it would loosen the check to refuse sizes apart only
+  once the alternate screen has gone. Waits on the snapshot fuzz targets and
+  their replay showing it safe, and on telling tmxr first, whose golden snapshot
+  and seeds follow vt1k's releases.
 - **What a deserialized screen's check lets stand.** (2026-11-29.) Considered
   and not refused, as the parser leaves them: a wide first half with no second
   half after it (a screen once one column wide keeps one mid-row, and
@@ -137,8 +129,8 @@ whose inputs changed, judged from the PR's changed files. Not started.
   rows dropped than the lines could fill), but `Screen::reflowed` is replaced on
   each reflow and kept through output, height-only resizes and
   `clear_scrollback`, so nothing in the grid as it is now bounds it, and the old
-  and new widths are not kept. So a forged line can still reach as far as
-  the capacity plus `u16::MAX`, and a long forged `lines` widens the bound on
+  and new widths are not kept. So a forged line can still reach as far as the
+  capacity plus `u16::MAX`, and a long forged `lines` widens the bound on
   `dropped`: a host should still not allocate by a reflow's numbers unchecked.
   Keeping the reflow's grid sizes in `Reflow` would tighten it, at the cost of a
   change to the serialized form.

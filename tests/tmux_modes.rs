@@ -178,3 +178,64 @@ fn the_cursor_1049_saves_is_apart_from_esc_7s() {
     assert!(p.screen().cell(2, 3).unwrap().bold(), "1049's pen back");
     assert_eq!(p.screen().cursor_position(), (0, 1), "ESC 7's cursor kept");
 }
+
+/// A full reset while the alternate screen shows at a size the normal
+/// screen has not taken yet (reflow on, resized while it showed): the new
+/// screen has the size the host last set.
+#[test]
+fn a_reset_takes_the_size_the_host_last_set() {
+    let n = |v| NonZeroU16::new(v).unwrap();
+    let mut p = parser(24, 80);
+    p.screen_mut().set_reflow(true);
+    p.process(b"\x1b[?1049h");
+    p.set_size(n(10), n(40));
+    p.process(b"\x1bc");
+    assert_eq!(p.screen().size(), (n(10), n(40)));
+    assert!(!p.screen().alternate_screen());
+}
+
+/// Rows the normal screen loses when it takes the alternate screen's size
+/// on the way back reach the callbacks, as a resize's do: a host counting
+/// lost lines through them stays in step. (The alternate screen's rows the
+/// resize pushes off its top are told too, as the alternate screen's.)
+#[test]
+fn rows_lost_leaving_the_alternate_screen_reach_the_callbacks() {
+    #[derive(Default)]
+    struct Lost(Vec<(String, bool)>);
+    impl vt1k::Callbacks for Lost {
+        fn on_scroll(&mut self, row: vt1k::capture::RowContents<'_>, alternate: bool) {
+            let text = row.cells().iter().map(vt1k::Cell::contents).collect();
+            self.0.push((text, alternate));
+        }
+    }
+    let n = |v| NonZeroU16::new(v).unwrap();
+    for reflow in [true, false] {
+        let mut p = vt1k::Parser::new_with_callbacks(n(4), n(10), 1, Lost::default());
+        p.screen_mut().set_reflow(reflow);
+        p.process(b"a\r\nb\r\nc\r\nd\r\ne\x1b[?1049h");
+        assert!(p.callbacks().0.is_empty(), "reflow {reflow}");
+        p.set_size(n(2), n(10));
+        p.process(b"\x1b[?1049l");
+        let normal: Vec<&str> = (p.callbacks().0.iter())
+            .filter(|(_, alternate)| !alternate)
+            .map(|(text, _)| text.as_str())
+            .collect();
+        assert_eq!(normal, ["a", "b"], "reflow {reflow}");
+    }
+}
+
+/// A reflow waits to be taken, and can be read without taking it.
+#[test]
+fn a_pending_reflow_is_read_without_taking_it() {
+    let n = |v| NonZeroU16::new(v).unwrap();
+    let mut p = parser(3, 10);
+    p.screen_mut().set_reflow(true);
+    p.process(b"a line long enough to wrap");
+    assert_eq!(p.screen().pending_reflow(), None);
+    p.set_size(n(3), n(6));
+    let pending = p.screen().pending_reflow().cloned();
+    assert!(pending.is_some());
+    assert_eq!(p.screen().pending_reflow(), pending.as_ref());
+    assert_eq!(p.screen_mut().take_reflow(), pending);
+    assert_eq!(p.screen().pending_reflow(), None);
+}

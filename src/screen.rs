@@ -316,6 +316,12 @@ impl Screen {
         self.reflowed.take()
     }
 
+    /// What [`Screen::take_reflow`] would take, left in place.
+    #[must_use]
+    pub const fn pending_reflow(&self) -> Option<&Reflow> {
+        self.reflowed.as_ref()
+    }
+
     pub(crate) fn resize(
         &mut self,
         size: Size,
@@ -728,8 +734,14 @@ impl Screen {
     /// From the alternate screen (47, 1047 or 1049 reset) as tmux's
     /// screen_alternate_off: 1049 puts back the cursor and pen it saved
     /// (even when not on the alternate screen), 47 and 1047 keep the cursor
-    /// where it is; the scroll region and origin mode come along.
-    pub(crate) fn alternate_off(&mut self, mode: u16) {
+    /// where it is; the scroll region and origin mode come along. Rows the
+    /// normal screen's history loses taking a new size go to `on_row`, as a
+    /// resize's do.
+    pub(crate) fn alternate_off(
+        &mut self,
+        mode: u16,
+        on_row: impl FnMut(crate::capture::RowContents<'_>),
+    ) {
         if !self.alternate_allowed {
             return;
         }
@@ -741,10 +753,14 @@ impl Screen {
         if was {
             self.clear_mode(MODE_ALTERNATE_SCREEN);
             // Resized while the alternate screen showed: the normal screen
-            // takes the size now, as tmux's `screen_alternate_off`.
+            // takes the size now whatever reflow is now, rewrapped or cut
+            // and padded by it, as tmux's `screen_alternate_off` resizes the
+            // grid it saved back to the current size. Kept at its old size,
+            // it would not match the tab stops, which follow the alternate
+            // screen's width.
             let size = self.alternate_grid.size();
-            if self.reflow && self.grid.size() != size {
-                self.resize_normal(size, |_| {});
+            if self.grid.size() != size {
+                self.resize_normal(size, on_row);
             }
             self.grid.take_region_from(&self.alternate_grid);
         }
