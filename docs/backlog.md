@@ -102,6 +102,21 @@ whose inputs changed, judged from the PR's changed files. Not started.
 
 ## Screen
 
+- **Parked: alternate-screen resize fixes on branch `park/alt-screen-fixes`**
+  (2026-11-29, a5779f8, unreviewed). It fixes the two entries below (`tab` /
+  `back_tab` panicking once the screens' sizes part; `Parser::ris` taking the
+  normal screen's size), passes the lost-rows callback through
+  `Screen::alternate_off` (rows the normal screen's history lost there never
+  reached `Callbacks::on_scroll`, found by tmxr), and adds
+  `Screen::pending_reflow` (asked for by tmxr, so its snapshot need not clone
+  the screen). Left: run the gate (clippy, fmt, tests with and without
+  `--all-features`, the release parity test, the fuzz crate's on Linux) and the
+  mutation checks (a scratch script undid each fix; the first three fixes' tests
+  went red then, and the lost-rows test needed its expectation corrected, done
+  on the branch, not yet re-run); a coder-reviewer loop to a clean review; then
+  merge to main and tell tmxr's session the sha, which cuts the release itself.
+  Before changing `src/screen/snapshot.rs` or the serialized form further, tell
+  tmxr: its golden snapshot test pins vt1k's body bytes.
 - **`Screen::tab` and `Screen::back_tab` panic once the screens' sizes part.**
   (2026-11-29, reproduced on `main`.) A parser 24x80, `set_reflow(true)`, feed
   `\x1b[?1049h`, `Parser::set_size(24, 40)`, `set_reflow(false)`, then feed
@@ -137,8 +152,8 @@ whose inputs changed, judged from the PR's changed files. Not started.
   rows dropped than the lines could fill), but `Screen::reflowed` is replaced on
   each reflow and kept through output, height-only resizes and
   `clear_scrollback`, so nothing in the grid as it is now bounds it, and the old
-  and new widths are not kept. So a forged line can still reach as far as
-  the capacity plus `u16::MAX`, and a long forged `lines` widens the bound on
+  and new widths are not kept. So a forged line can still reach as far as the
+  capacity plus `u16::MAX`, and a long forged `lines` widens the bound on
   `dropped`: a host should still not allocate by a reflow's numbers unchecked.
   Keeping the reflow's grid sizes in `Reflow` would tighten it, at the cost of a
   change to the serialized form.
