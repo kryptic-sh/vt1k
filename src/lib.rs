@@ -8,10 +8,11 @@
 //! screen can be rewrapped on a width change ([`Screen::set_reflow`]).
 //! What the screen does not keep is handed to [`Callbacks`].
 //!
-//! With the `serde` feature (off by default) a [`Screen`] serializes and
-//! deserializes, and [`Parser::from_screen`] goes on from one: exactly so
-//! where the output it was taken after left the parser idle
-//! ([`Parser::is_idle`]).
+//! [`Parser::from_screen`] builds a parser going on from a screen, exactly
+//! so where the output the screen was taken after left the parser idle
+//! ([`Parser::is_idle`]). With the `serde` feature (off by default) a
+//! [`Screen`] also serializes and deserializes, so it can be taken from
+//! one process and resumed in another of the same [`VERSION`].
 //!
 //! ```
 //! use core::num::NonZeroU16;
@@ -40,6 +41,11 @@ mod packed;
 mod parser;
 mod row;
 mod screen;
+
+/// This vt1k's version, as `Cargo.toml` gives it. A serialized [`Screen`]
+/// loads only into the version that wrote it, so a host keeping one keys
+/// it on this.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub use callbacks::Callbacks;
 pub use cell::Cell;

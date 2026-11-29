@@ -13,12 +13,17 @@ All notable changes to this project are documented here. The format follows
   cursor and the saved cursor, the pen, hyperlinks, modes, tab stops, the last
   character for REP, the reflow and alternate-screen options), as do the public
   types it holds (`Cell`, `Color`, `Hyperlink`, `CursorStyle`,
-  `MouseProtocolMode`, `Reflow`). Deserializing checks what it reads and refuses
-  a screen breaking its own invariants (a cursor off its grid, rows not as wide
-  as the screen, a history longer than its limit, a row of history that does not
-  unpack) with an error rather than a later panic. The serialized form is this
-  version's own and carries no version: a host keeping it across an upgrade adds
-  its own.
+  `MouseProtocolMode`, `Reflow`). Deserializing refuses, with an error, a screen
+  whose grids are not as the parser keeps them (a cursor or scroll region off
+  its grid, rows of the wrong count or width, a history over its limit, a row of
+  history that does not unpack), whose cells hold what the screen never writes
+  (wide flags as it never sets them, a second half with no first, attributes or
+  modes no program sets), or whose parts disagree (the two screens' sizes, tab
+  stops, the pen's hyperlink); `Screen`'s documentation lists the rest, and what
+  it lets stand. The serialized form is this version's own and carries no
+  version.
+- **`vt1k::VERSION`**, the crate's version, for a host to key a serialized
+  screen on: one loads only into the version that wrote it.
 - **`Parser::from_screen` and `Parser::from_screen_with_callbacks`** build a
   parser going on from a screen, a deserialized one say, with a fresh
   escape-sequence parser.
@@ -26,10 +31,13 @@ All notable changes to this project are documented here. The format follows
   parser built from the screen at that point reads the rest of the output as
   this one would. vte keeps its state private, so the parser follows it with a
   transcription of vte 0.15's state machine.
-- **`Screen` implements `PartialEq` and `Eq`.**
+- **`Screen` implements `PartialEq` and `Eq`**, comparing its bookkeeping as
+  well as what it shows, so screens that show the same can compare unequal.
 
 ### Changed
 
+- **vte is pinned to 0.15.0** (it was `0.15`): the idle tracker transcribes that
+  version's state machine.
 - **A `Cell`'s `Debug` shows its text**, not its whole byte buffer, whose bytes
   past the text equal cells may differ in.
 

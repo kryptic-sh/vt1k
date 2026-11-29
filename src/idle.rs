@@ -7,16 +7,18 @@
 //! `advance_*` / `anywhere` state transitions), taken only as far as
 //! telling the ground state from the others. vte's actions (printing,
 //! collecting parameters, dispatching) are left out: none of them changes
-//! its state. The states it collapses are told apart below. A change of
-//! vte version needs this read against the new source again; the
-//! `snapshot_roundtrip` fuzz target checks it against vte's own behaviour.
+//! its state. The states it collapses are told apart below. `Cargo.toml`
+//! pins vte to that version: a new one needs this read against its source
+//! again. The tests below and the `snapshot_roundtrip` fuzz target check it
+//! against vte's own behaviour.
 
 use core::str;
 
 /// vte's states, those which leave for the same states on the same bytes
 /// taken as one: its four CSI states (each ends in the ground state on a
-/// final byte, 0x40 to 0x7E, and on nothing else but CAN, SUB and ESC), and
-/// `DcsIgnore` with `SosPmApcString` (both left only through `anywhere`).
+/// final byte, 0x40 to 0x7E, or on CAN or SUB, goes to `Escape` on ESC, and
+/// stays among the four on anything else), and `DcsIgnore` with
+/// `SosPmApcString` (both left only through `anywhere`).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 enum State {
     #[default]
@@ -80,12 +82,11 @@ impl Idle {
             return esc + 1;
         }
         let tail = &bytes[bytes.len() - unfinished_char_len(bytes)..];
-        // vte adds to what it held; it never holds anything here, as a
-        // held character is finished or dropped at the start of a call.
-        let at = self.partial_len.min(self.partial.len());
-        let n = tail.len().min(self.partial.len() - at);
-        self.partial[at..at + n].copy_from_slice(&tail[..n]);
-        self.partial_len += tail.len();
+        // vte adds these to what it held, but it holds nothing here: a
+        // held character is finished or dropped at the start of a call,
+        // which only leaves one held when it took every byte of the call.
+        self.partial[..tail.len()].copy_from_slice(tail);
+        self.partial_len = tail.len();
         bytes.len()
     }
 
@@ -281,7 +282,6 @@ mod tests {
     /// some points and not at others, so the check is not empty either way.
     #[test]
     fn idle_where_a_fresh_vte_reads_the_rest_the_same() {
-        let whole = actions(&[OUTPUT]);
         let (mut idle_points, mut busy_points) = (0, 0);
         for j in 0..=OUTPUT.len() {
             for i in 0..=j {
@@ -301,7 +301,6 @@ mod tests {
             }
         }
         assert!(idle_points > 0 && busy_points > 0);
-        assert!(!whole.is_empty());
     }
 
     /// vte keeps a character cut off at the end of a call, so a call ending

@@ -1,6 +1,5 @@
 //! A `Screen` through serde (postcard) and back is the same screen: every
-//! cell, the history, cursor, modes and the rest, and it goes on the same
-//! when more output follows.
+//! cell, the history, cursor, modes and the rest.
 
 #![cfg(feature = "serde")]
 
@@ -17,21 +16,10 @@ fn reload(screen: &Screen) -> Screen {
     postcard::from_bytes(&bytes).unwrap()
 }
 
-/// `screen` reloaded is equal to it, and both read the same after the
-/// same output.
+/// `screen` reloaded is equal to it (in everything it holds, as
+/// `Screen`'s `PartialEq` compares).
 fn check(screen: &Screen) {
-    let reloaded = reload(screen);
-    assert_eq!(&reloaded, screen);
-    for more in [
-        &b"more text\r\n\x1b[2;3Hx\x1b[K"[..],
-        b"\x1b[?1049l\x1b[3S\x1bc",
-    ] {
-        let mut a = Parser::from_screen(screen.clone());
-        let mut b = Parser::from_screen(reloaded.clone());
-        a.process(more);
-        b.process(more);
-        assert_eq!(a.screen(), b.screen(), "after {more:?}");
-    }
+    assert_eq!(&reload(screen), screen);
 }
 
 fn fed(rows: u16, cols: u16, history: usize, output: &[u8]) -> Screen {

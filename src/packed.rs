@@ -220,8 +220,8 @@ mod tests {
         PackedRow::try_from(bytes.into_boxed_slice())
     }
 
-    /// What is broken, and how.
-    type Break = (&'static str, fn(&mut Vec<u8>));
+    /// How the bytes are broken, and the refusal that names it.
+    type Break = (fn(&mut Vec<u8>), &'static str);
 
     #[test]
     fn a_packed_row_loads() {
@@ -231,39 +231,71 @@ mod tests {
 
     #[test]
     fn bytes_packing_does_not_give_are_refused() {
-        let lens = HEADER_BYTES;
-        let runs = lens + 3;
-        let text = runs + 2 * RUN_BYTES;
+        let malformed = "a packed row's lengths do not add up";
+        let repacked = "a packed row is not as packing gives it";
+        let first_run = HEADER_BYTES + 3;
         let breaks: &[Break] = &[
-            ("shorter than its header", |b| b.truncate(HEADER_BYTES - 1)),
-            ("a byte short", |b| {
-                b.pop();
-            }),
-            ("a byte over", |b| b.push(b'x')),
-            ("more cells than bytes", |b| b[1] = 0xff),
-            ("more runs than bytes", |b| b[3] = 0xff),
-            ("a flag no row has", |b| b[0] |= 0b10),
-            ("a cell's length byte", |b| b[HEADER_BYTES] |= 0b0010_0000),
-            ("a run not from the start", |b| b[HEADER_BYTES + 3] = 1),
-            ("runs out of order", |b| b[HEADER_BYTES + 3 + RUN_BYTES] = 0),
-            ("a colour's unused byte", |b| b[HEADER_BYTES + 3 + 6] = 1),
-            ("an unknown colour", |b| b[HEADER_BYTES + 3 + 4] = 3),
-            ("attributes no SGR gives", |b| {
-                b[HEADER_BYTES + 3 + 17] = 0x80
-            }),
-            ("text not UTF-8", |b| {
-                b[HEADER_BYTES + 3 + 2 * RUN_BYTES] = 0xff
-            }),
-            ("a blank cell at the end", |b| {
-                b[1] = 4;
-                b.insert(HEADER_BYTES + 3, 0);
-            }),
+            (|b| b.truncate(HEADER_BYTES - 1), malformed),
+            (
+                |b| {
+                    b.pop();
+                },
+                malformed,
+            ),
+            (|b| b.push(b'x'), malformed),
+            (|b| b[1] = 0xff, malformed),
+            (|b| b[3] = 0xff, malformed),
+            (|b| b[0] |= 0b10, repacked),
+            (
+                |b| b[HEADER_BYTES] |= 0b0010_0000,
+                "a cell's length byte is not one a cell has",
+            ),
+            (
+                |b| b[HEADER_BYTES] |= 0b0100_0000,
+                "a cell's wide flags are not as the screen sets them",
+            ),
+            // The first run's first cell, then the second's.
+            (|b| b[HEADER_BYTES + 3] = 1, repacked),
+            (|b| b[HEADER_BYTES + 3 + RUN_BYTES] = 0, repacked),
+            // The first run's foreground: its kind, then an unused byte.
+            (|b| b[HEADER_BYTES + 3 + 4] = 3, repacked),
+            (|b| b[HEADER_BYTES + 3 + 6] = 1, repacked),
+            // The first run's mode, its high byte.
+            (
+                |b| b[HEADER_BYTES + 3 + 17] = 0x80,
+                "attributes no SGR gives",
+            ),
+            (
+                |b| b[HEADER_BYTES + 3 + 2 * RUN_BYTES] = 0xff,
+                "a cell's text is not UTF-8",
+            ),
+            // A blank cell after the last written one.
+            (
+                |b| {
+                    b[1] = 4;
+                    b.insert(HEADER_BYTES + 3, 0);
+                },
+                repacked,
+            ),
         ];
-        assert_eq!(packed().len(), text + 3);
-        for (what, break_it) in breaks {
+        assert_eq!(packed().len(), first_run + 2 * RUN_BYTES + 3);
+        for (i, (break_it, why)) in breaks.iter().enumerate() {
             let mut bytes = packed();
             break_it(&mut bytes);
-            assert!(load(bytes).is_err(), "{what} loaded");
+            assert_eq!(load(bytes).err(), Some(*why), "break {i}");
         }
+    }
+
+    /// A wide character's second half alone, as a row packs it.
+    #[test]
+    fn a_second_half_alone_is_refused() {
+        let mut cells = alloc::vec![Cell::new(); 2];
+        cells[0].set_wide_continuation(true);
+        cells[1].set('x', Attrs::new());
+        let bytes = PackedRow::pack(&Row::from_cells(cells, false)).0.into_vec();
+        assert_eq!(
+            load(bytes).err(),
+            Some("a wide character's second half has no first")
+        );
     }
 }

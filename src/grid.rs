@@ -755,8 +755,8 @@ mod tests {
         grid
     }
 
-    /// What is broken, and how.
-    type Break = (&'static str, fn(&mut Grid));
+    /// How a grid is broken, and the refusal that names it.
+    type Break = (fn(&mut Grid), &'static str);
 
     #[test]
     fn the_grid_unbroken_passes() {
@@ -767,34 +767,33 @@ mod tests {
 
     #[test]
     fn a_broken_grid_is_refused() {
+        let cursor = "a cursor is outside its grid";
+        let region = "a scroll region is outside its grid";
+        let rows = "a grid's rows are not as many as its height";
+        let history = "a history is longer than it may be";
         let breaks: &[Break] = &[
-            ("cursor row", |g| g.pos.row = 3),
-            ("cursor column", |g| g.pos.col = 9),
-            ("saved cursor row", |g| g.saved_pos.row = 3),
-            ("saved cursor column", |g| g.saved_pos.col = 9),
-            ("scroll region's bottom", |g| g.scroll_bottom = 3),
-            ("scroll region upside down", |g| {
-                (g.scroll_top, g.scroll_bottom) = (2, 1);
-            }),
-            ("too few rows", |g| {
-                g.rows.pop();
-            }),
-            ("no rows, with a history", |g| g.rows.clear()),
-            ("a row too narrow", |g| g.rows[1].cut(7)),
-            ("history over capacity", |g| {
-                g.history.as_mut().unwrap().capacity = 1;
-            }),
-            ("view past the history", |g| {
-                g.history.as_mut().unwrap().offset = 3;
-            }),
-            ("history longer than unbounded", |g| {
-                g.history.as_mut().unwrap().unbounded_len = 1;
-            }),
+            (|g| g.pos.row = 3, cursor),
+            (|g| g.pos.col = 9, cursor),
+            (|g| g.saved_pos.row = 3, cursor),
+            (|g| g.saved_pos.col = 9, cursor),
+            (|g| g.scroll_bottom = 3, region),
+            (|g| (g.scroll_top, g.scroll_bottom) = (2, 1), region),
+            (
+                |g| {
+                    g.rows.pop();
+                },
+                rows,
+            ),
+            (|g| g.rows.clear(), rows),
+            (|g| g.rows[1].cut(7), "a row is not as wide as its screen"),
+            (|g| g.history.as_mut().unwrap().capacity = 1, history),
+            (|g| g.history.as_mut().unwrap().offset = 3, history),
+            (|g| g.history.as_mut().unwrap().unbounded_len = 1, history),
         ];
-        for (what, break_it) in breaks {
+        for (i, (break_it, why)) in breaks.iter().enumerate() {
             let mut g = grid();
             break_it(&mut g);
-            assert!(g.check().is_err(), "{what} passed");
+            assert_eq!(g.check(), Err(*why), "break {i}");
         }
     }
 

@@ -15,6 +15,11 @@ const LEN_BITS: u8 = 0b0001_1111;
 /// One cell: its text, how it is drawn and the hyperlink it was written
 /// under.
 #[derive(Clone, Eq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Deserialize),
+    serde(try_from = "CellData<alloc::string::String>")
+)]
 pub struct Cell {
     contents: [u8; CONTENT_BYTES],
     /// The content's byte count, and the wide flags.
@@ -267,14 +272,21 @@ impl Cell {
         }
     }
 
-    /// A length byte a cell can have: a content's byte count that fits,
-    /// and no flags but the wide ones.
+    /// A length byte a cell can have: a content's byte count that fits, no
+    /// flags but the wide ones, and those as the screen writes them: not
+    /// both, a first half with text, a second half without. (A first half
+    /// whose text has become narrow, by what combined with it, is let
+    /// stand: the screen keeps the flag then too.)
     #[cfg(feature = "serde")]
     pub(crate) const fn check_raw_len(raw_len: u8) -> Result<(), &'static str> {
-        if Self::content_len(raw_len) > CONTENT_BYTES
-            || raw_len & !(LEN_BITS | IS_WIDE | IS_WIDE_CONTINUATION) != 0
-        {
+        let len = Self::content_len(raw_len);
+        if len > CONTENT_BYTES || raw_len & !(LEN_BITS | IS_WIDE | IS_WIDE_CONTINUATION) != 0 {
             return Err("a cell's length byte is not one a cell has");
+        }
+        let wide = raw_len & IS_WIDE != 0;
+        let continuation = raw_len & IS_WIDE_CONTINUATION != 0;
+        if (wide && (continuation || len == 0)) || (continuation && len != 0) {
+            return Err("a cell's wide flags are not as the screen sets them");
         }
         Ok(())
     }
@@ -297,7 +309,7 @@ impl Cell {
 #[cfg(feature = "serde")]
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(rename = "Cell")]
-struct CellData<T> {
+pub struct CellData<T> {
     text: T,
     flags: u8,
     attrs: Attrs,
@@ -317,19 +329,24 @@ impl serde::Serialize for Cell {
     }
 }
 
-/// Refuses a cell no screen writes: text too long or not UTF-8, a flag
-/// no cell has, or attributes no SGR gives.
+/// Refuses a cell no screen writes: text too long or not UTF-8, wide
+/// flags as [`Cell::check_raw_len`] refuses them, or attributes no SGR
+/// gives.
 #[cfg(feature = "serde")]
-impl<'de> serde::Deserialize<'de> for Cell {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let data = CellData::<alloc::string::String>::deserialize(deserializer)?;
+impl TryFrom<CellData<alloc::string::String>> for Cell {
+    type Error = &'static str;
+
+    fn try_from(data: CellData<alloc::string::String>) -> Result<Self, Self::Error> {
+        if data.flags & LEN_BITS != 0 {
+            return Err("a cell's flags hold a length");
+        }
         let text = data.text.as_bytes();
         let len = u8::try_from(text.len())
             .ok()
-            .filter(|&n| n & !LEN_BITS == 0 && data.flags & LEN_BITS == 0)
-            .ok_or_else(|| serde::de::Error::custom("a cell's text is too long"))?;
+            .filter(|&n| usize::from(n) <= CONTENT_BYTES)
+            .ok_or("a cell's text is too long")?;
         let cell = Self::from_parts(text, len | data.flags, data.attrs, data.link);
-        cell.check().map_err(serde::de::Error::custom)?;
+        cell.check()?;
         Ok(cell)
     }
 }
@@ -341,7 +358,7 @@ mod tests {
 
     use super::Cell;
     #[cfg(feature = "serde")]
-    use super::{CellData, IS_WIDE, IS_WIDE_CONTINUATION, LEN_BITS};
+    use super::{CellData, IS_WIDE, IS_WIDE_CONTINUATION};
     use crate::attrs::Attrs;
 
     /// Equal cells print the same, whatever was in them before.
@@ -357,14 +374,13 @@ mod tests {
     }
 
     #[cfg(feature = "serde")]
-    fn load(text: &str, flags: u8, attrs: Attrs) -> Result<Cell, postcard::Error> {
-        let data = CellData {
+    fn load(text: &str, flags: u8, attrs: Attrs) -> Result<Cell, &'static str> {
+        Cell::try_from(CellData {
             text: String::from(text),
             flags,
             attrs,
             link: 1,
-        };
-        postcard::from_bytes(&postcard::to_allocvec(&data).unwrap())
+        })
     }
 
     /// A cell loads as it was.
@@ -379,6 +395,15 @@ mod tests {
         assert_eq!(postcard::from_bytes::<Cell>(&bytes).unwrap(), cell);
         assert!(load("日", IS_WIDE, Attrs::new()).unwrap().is_wide());
         assert!(load("", IS_WIDE_CONTINUATION, Attrs::new()).is_ok());
+        // Refused, through serde too.
+        let bad = postcard::to_allocvec(&CellData {
+            text: "x",
+            flags: 1,
+            attrs: Attrs::new(),
+            link: 0,
+        })
+        .unwrap();
+        assert!(postcard::from_bytes::<Cell>(&bad).is_err());
     }
 
     #[cfg(feature = "serde")]
@@ -386,9 +411,23 @@ mod tests {
     fn a_cell_no_screen_writes_is_refused() {
         let mut bad = Attrs::new();
         bad.mode = 1 << 15;
-        assert!(load(&"x".repeat(21), 0, Attrs::new()).is_err(), "text");
-        assert!(load("x", 0b0010_0000, Attrs::new()).is_err(), "flag");
-        assert!(load("x", 1 & LEN_BITS, Attrs::new()).is_err(), "length");
-        assert!(load("x", 0, bad).is_err(), "attributes");
+        let plain = Attrs::new();
+        let flags = "a cell's wide flags are not as the screen sets them";
+        let cases = [
+            (load(&"x".repeat(21), 0, plain), "a cell's text is too long"),
+            (load(&"x".repeat(32), 0, plain), "a cell's text is too long"),
+            (load("x", 1, plain), "a cell's flags hold a length"),
+            (
+                load("x", 0b0010_0000, plain),
+                "a cell's length byte is not one a cell has",
+            ),
+            (load("日", IS_WIDE | IS_WIDE_CONTINUATION, plain), flags),
+            (load("", IS_WIDE, plain), flags),
+            (load("x", IS_WIDE_CONTINUATION, plain), flags),
+            (load("x", 0, bad), "attributes no SGR gives"),
+        ];
+        for (i, (got, why)) in cases.into_iter().enumerate() {
+            assert_eq!(got.err(), Some(why), "case {i}");
+        }
     }
 }

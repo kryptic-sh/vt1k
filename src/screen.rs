@@ -116,6 +116,8 @@ pub const MODE_CURSOR_VERY_VISIBLE: u16 = 1 << 9;
 pub const MODE_MOUSE_UTF8: u16 = 1 << 10;
 /// The SGR mouse encoding set (1006).
 pub const MODE_MOUSE_SGR: u16 = 1 << 11;
+/// Every mode bit above: a deserialized screen holding any other is
+/// refused.
 #[cfg(feature = "serde")]
 pub const MODES: u16 = MODE_APPLICATION_KEYPAD
     | MODE_APPLICATION_CURSOR
@@ -133,13 +135,30 @@ pub const MODES: u16 = MODE_APPLICATION_KEYPAD
 /// The terminal's state: the normal screen with its history, the
 /// alternate screen, the pen, modes and hyperlinks.
 ///
+/// Two screens are equal when everything they hold is: what they show and
+/// report, and their bookkeeping too (how far each row has been written,
+/// the unpacked rows of a scrolled-back view, a reflow not yet taken, the
+/// host's options). Screens showing the same may so compare unequal; a
+/// screen and the same screen through serde compare equal.
+///
 /// With the `serde` feature it serializes, all of it, and deserializes,
-/// refusing what no screen could hold (a cursor off its grid, rows not as
-/// wide as the screen, a history longer than its limit, a row of history
-/// that does not unpack). The serialized form is this version of vt1k's
-/// own, with nothing in it to tell versions apart: one written by another
-/// version may be refused, or read as something else, so a host keeping
-/// it past an upgrade puts a version of its own beside it.
+/// refusing a screen whose grids are not as the parser keeps them (a
+/// cursor or scroll region off its grid, rows not as many as its height
+/// or as wide as its width, cells written past a row's end, a history
+/// longer than its limit or scrolled back past its length, a row of history
+/// that does not unpack as packing gives it), whose cells hold what the
+/// screen never writes (text too long or not UTF-8, wide flags set as it
+/// never sets them, a second half with no first, attributes and modes no
+/// program sets), or whose screens do not agree (sizes, tab stops, the
+/// pen's hyperlink, a last character for REP that takes no columns). It
+/// does not check everything: a wide first half with no second half after
+/// it, for one, is let stand, as a screen once one column wide keeps one.
+///
+/// The serialized form is this version of vt1k's own ([`crate::VERSION`]),
+/// with nothing in it to tell versions apart: one written by another
+/// version may be refused, or read as something else. A host keeping one
+/// past an upgrade keeps the version beside it and loads it only into the
+/// same version.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Screen {
     pub(crate) grid: Grid,
