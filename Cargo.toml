@@ -14,7 +14,9 @@ categories = ["command-line-interface"]
 [dependencies]
 serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc"], optional = true }
 unicode-width = "0.2.2"
-vte = { version = "0.15", default-features = false }
+# Pinned: src/idle.rs transcribes this version's state machine, and a
+# vte release that changes it must be read against it first.
+vte = { version = "=0.15.0", default-features = false }
 
 [dev-dependencies]
 postcard = { version = "1.2.0", default-features = false, features = ["alloc"] }
