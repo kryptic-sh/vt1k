@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Deserializing a `Screen` (the `serde` feature) checks its pending reflow**,
+  the `Reflow` that `Screen::take_reflow` hands out, which it let through
+  unchecked. It now refuses one that maps no lines or more than a full history
+  and the tallest screen held, whose first line is not on new line 0 (or dropped
+  when `dropped` is not 0), whose `lines` are out of order (a dropped line after
+  a kept one, or new numbers going down), that names a new line past a full
+  history and the tallest screen, or whose `dropped` and last line add up to
+  more rows than its lines' cells could fill. A forged snapshot could carry a
+  line such as `Some(usize::MAX)`, which a host following the reflow indexes
+  and adds with, and panics. The reflow is checked against the history's
+  capacity, not against the grid as it is now: output and resizes after it
+  change the grid and not the reflow.
+
 ## [0.2.0] - 2026-11-29
 
 ### Added

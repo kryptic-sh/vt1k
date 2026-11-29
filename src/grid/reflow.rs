@@ -11,6 +11,15 @@ use crate::row::Row;
 /// For each line before it (the history's, oldest first, then the
 /// screen's), the line its first cell is on after it, numbered the same
 /// way; `None` for one that fell off the history.
+///
+/// One a deserialized [`crate::Screen`] holds (the `serde` feature) has
+/// its `None`s first and its new numbers in order, each below the normal
+/// screen's history capacity plus `u16::MAX` (the tallest screen), and
+/// `dropped` plus its last line's number does not overflow; it is not
+/// checked against the screen's lines as they are now, so a new number can
+/// still name a line past them. A host that indexes or allocates by the
+/// numbers first checks the screen's history capacity against its own,
+/// and then holds the numbers to that bound, not to the lines it has.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Reflow {
@@ -18,6 +27,55 @@ pub struct Reflow {
     pub lines: Vec<Option<usize>>,
     /// How many lines fell off the top of the history.
     pub dropped: usize,
+}
+
+#[cfg(feature = "serde")]
+impl Reflow {
+    /// The most rows a grid is tall and the most cells a row is wide (both
+    /// are `u16`s), which bound what a reflow can give.
+    pub(crate) const MOST: usize = u16::MAX as usize;
+
+    /// It is a reflow [`super::Grid::reflow`] could have given a grid
+    /// keeping up to `capacity` rows of history: a line for each the grid
+    /// held, which is at least its screen's one row and no more than a full
+    /// history and the tallest screen; the first line on the first new line
+    /// (`Some(0)`), or fallen off with the others (`None`) when lines were
+    /// dropped; the lines that fell off before those that did not, and the
+    /// new numbers in order; none past a full history and the tallest
+    /// screen; and no more rows made, those dropped and those up to the
+    /// last line's, than the lines' cells could fill at one a row.
+    ///
+    /// It is checked against the capacity only, not against the grid as it
+    /// is now: output, a resize to another height and clearing the history
+    /// all change the grid after the reflow without changing the reflow.
+    pub(crate) fn check(&self, capacity: usize) -> Result<(), &'static str> {
+        let most = Self::MOST;
+        let Some(&first) = self.lines.first() else {
+            return Err("a pending reflow maps no lines");
+        };
+        if self.lines.len() > capacity.saturating_add(most) {
+            return Err("a pending reflow maps more lines than a grid holds");
+        }
+        if first != (self.dropped == 0).then_some(0) {
+            return Err("a pending reflow does not start at the first line");
+        }
+        // `None < Some(_)`, so in order means the dropped lines first.
+        if !self.lines.is_sorted() {
+            return Err("a pending reflow's lines are out of order");
+        }
+        // In order, the last line's number is the greatest.
+        let last = self.lines.last().copied().flatten();
+        if last.is_some_and(|n| n >= capacity.saturating_add(most)) {
+            return Err("a pending reflow maps a line past a grid's lines");
+        }
+        // Each dropped row, then the rows up to the last line's first (or
+        // the screen's one row): below `usize::MAX` by the check above.
+        let made = self.dropped.checked_add(last.map_or(1, |n| n + 1));
+        if made.is_none_or(|made| made > self.lines.len().saturating_mul(most)) {
+            return Err("a pending reflow made more rows than its lines fill");
+        }
+        Ok(())
+    }
 }
 
 /// A line as written, before it was wrapped: its cells, and for each row

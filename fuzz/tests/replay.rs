@@ -71,24 +71,30 @@ fn every_snapshot_load_regression_is_refused_for_its_reason() {
             alternate_sizes_apart_reflow_off,
         ),
     ];
+    // Those `forged_reflow_lines` names, each with the line it adds.
+    let forged = vt1k_fuzz::forged_reflow_lines();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("regressions/snapshot_load");
     let mut checked = 0;
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_str().unwrap();
         let data = std::fs::read(&path).unwrap();
-        let (_, reason) = reasons
-            .iter()
-            .find(|(n, _)| *n == name)
-            .unwrap_or_else(|| panic!("{name} has no reason checked"));
         assert!(
             postcard::take_from_bytes::<Screen>(&data).is_err(),
             "{name} loads"
         );
-        reason(&data);
+        if let Some(&(_, line)) = forged.iter().find(|(n, _)| *n == name) {
+            forged_reflow_line(&data, line);
+        } else {
+            let (_, reason) = reasons
+                .iter()
+                .find(|(n, _)| *n == name)
+                .unwrap_or_else(|| panic!("{name} has no reason checked"));
+            reason(&data);
+        }
         checked += 1;
     }
-    assert_eq!(checked, reasons.len());
+    assert_eq!(checked, reasons.len() + forged.len());
 }
 
 /// [`vt1k_fuzz::parted_sizes`] with reflow off and the output that makes
@@ -102,6 +108,22 @@ fn alternate_sizes_apart_reflow_off(data: &[u8]) {
     let apart = (0..on.len()).filter(|&i| on[i] != data[i]).count();
     assert_eq!(apart, 1, "reflow is not the one byte apart");
     assert!(postcard::from_bytes::<Screen>(&on).is_ok());
+}
+
+/// [`vt1k_fuzz::pending_reflow`] with `line` added to its pending reflow's
+/// lines ([`vt1k_fuzz::forged_reflow_lines`]): the input is that screen,
+/// and the same screen with its last line repeated instead, which a reflow
+/// can give, loads with that reflow, so the forged line is what is refused.
+fn forged_reflow_line(data: &[u8], line: usize) {
+    let expected = vt1k_fuzz::pending_reflow_with_line(line);
+    assert_eq!(data, expected, "not the screen it names; make it again");
+    let reflow = vt1k_fuzz::pending_reflow().take_reflow().unwrap();
+    let last = reflow.lines.last().copied().flatten().unwrap();
+    let bytes = vt1k_fuzz::pending_reflow_with_line(last);
+    let mut loaded = postcard::from_bytes::<Screen>(&bytes).unwrap();
+    let mut lines = reflow.lines;
+    lines.push(Some(last));
+    assert_eq!(loaded.take_reflow().unwrap().lines, lines);
 }
 
 /// One cell, a byte of text with the second-half flag (0x40), after a cell

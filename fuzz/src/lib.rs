@@ -690,15 +690,116 @@ pub fn parted_sizes(reflow: bool) -> Screen {
 /// Output that leaves the alternate screen, clears the tab stops and tabs.
 pub const PARTED_SIZES_OUTPUT: &[u8] = b"\x1b[?1049l\x1b[3g\t";
 
+/// A screen with a reflow pending: lines of history and on the screen,
+/// rewrapped narrower with reflow on, so that some fall off the history,
+/// and serialized before the host takes the reflow.
+#[must_use]
+pub fn pending_reflow() -> Screen {
+    let n = |v| NonZeroU16::new(v).unwrap_or(NonZeroU16::MIN);
+    let mut p = Parser::new(n(3), n(8), 4);
+    p.screen_mut().set_reflow(true);
+    p.process(b"one\r\ntwo\r\nthree\r\nfour\r\nfive");
+    p.set_size(n(3), n(2));
+    p.screen().clone()
+}
+
+/// The `snapshot_load` regression inputs [`pending_reflow_with_line`]
+/// makes, by name, with the line each adds, none of which a reflow gives:
+/// one past any history (a host following the reflow indexes and adds
+/// with it), one out of order, and the first past the bound a loaded
+/// reflow keeps to. With a check of the load left out, `check_reflow`
+/// fails on the input that check refuses.
+#[must_use]
+pub fn forged_reflow_lines() -> [(&'static str, usize); 3] {
+    let bound = pending_reflow()
+        .scrollback_capacity()
+        .saturating_add(usize::from(u16::MAX));
+    [
+        ("forged-reflow-line-past-history", usize::MAX),
+        ("forged-reflow-line-out-of-order", 0),
+        ("forged-reflow-line-at-bound", bound),
+    ]
+}
+
+/// [`pending_reflow`] serialized with the line `line` added to the end of
+/// its pending reflow's lines ([`forged_reflow_lines`]).
+///
+/// # Panics
+///
+/// If the screen has no reflow pending, or postcard does not write it as
+/// the one field apart from the same screen with the reflow taken.
+#[must_use]
+pub fn pending_reflow_with_line(line: usize) -> Vec<u8> {
+    let screen = pending_reflow();
+    let mut taken = screen.clone();
+    let mut reflow = taken.take_reflow().expect("a reflow pending");
+    let with = postcard::to_allocvec(&screen).expect("a screen serializes");
+    let without = postcard::to_allocvec(&taken).expect("a screen serializes");
+    // The two are the same up to the reflow's tag (`Some`, `None`), and
+    // after it the same again.
+    let at = with
+        .iter()
+        .zip(&without)
+        .take_while(|(a, b)| a == b)
+        .count();
+    let (head, tail) = (&without[..at], &without[at + 1..]);
+    let encode = |reflow: &vt1k::Reflow| {
+        let mut bytes = head.to_vec();
+        bytes.extend(postcard::to_allocvec(&Some(reflow)).expect("a reflow serializes"));
+        bytes.extend_from_slice(tail);
+        bytes
+    };
+    assert_eq!(
+        encode(&reflow),
+        with,
+        "the reflow is not where it was looked for"
+    );
+    reflow.lines.push(Some(line));
+    encode(&reflow)
+}
+
+/// The pending reflow of a loaded screen, as [`Screen::take_reflow`]
+/// documents it: the lines that fell off first, the new numbers in order,
+/// each below the normal screen's history capacity and the tallest screen;
+/// and a host counting the lines dropped from none can add the reflow's
+/// `dropped` and then each line to it, as tmxr follows a reflow.
+///
+/// While the alternate screen shows the history capacity in view is the
+/// alternate screen's, none, so the reflow is followed only while the
+/// normal screen shows.
+fn check_reflow(screen: &Screen) {
+    let mut screen = screen.clone();
+    if screen.alternate_screen() {
+        return;
+    }
+    let Some(reflow) = screen.take_reflow() else {
+        return;
+    };
+    assert!(reflow.lines.is_sorted(), "a reflow's lines out of order");
+    let most = screen
+        .scrollback_capacity()
+        .saturating_add(usize::from(u16::MAX));
+    for &line in reflow.lines.iter().flatten() {
+        assert!(line < most, "a reflow's line {line} past {most}");
+        assert!(
+            reflow.dropped.checked_add(line).is_some(),
+            "a reflow's line {line} overflows after {} dropped",
+            reflow.dropped
+        );
+    }
+}
+
 /// Any bytes as a snapshot (postcard) are refused or give a screen that
-/// stays inside itself (`check_bounds`), serializes to one equal to it,
-/// and stays inside itself after more output (the bytes after the
-/// snapshot's, with resizes it asks for), resizes, and a view scrolled back.
+/// stays inside itself (`check_bounds`) with a pending reflow a host can
+/// follow (`check_reflow`), serializes to one equal to it, and stays
+/// inside itself after more output (the bytes after the snapshot's, with
+/// resizes it asks for), resizes, and a view scrolled back.
 pub fn snapshot_load(data: &[u8]) {
     let Ok((screen, rest)) = postcard::take_from_bytes::<Screen>(data) else {
         return;
     };
     check_bounds(&screen, false);
+    check_reflow(&screen);
     let bytes = postcard::to_allocvec(&screen).expect("a screen serializes");
     let again: Screen = postcard::from_bytes(&bytes)
         .unwrap_or_else(|e| panic!("a loaded screen refused again: {e}"));

@@ -149,10 +149,14 @@ pub const MODES: u16 = MODE_APPLICATION_KEYPAD
 /// that does not unpack as packing gives it), whose cells hold what the
 /// screen never writes (text too long or not UTF-8, wide flags set as it
 /// never sets them, a second half with no first, attributes and modes no
-/// program sets), or whose screens do not agree (sizes, tab stops, the
-/// pen's hyperlink, a last character for REP that takes no columns). It
+/// program sets), whose screens do not agree (sizes, tab stops, the pen's
+/// hyperlink, a last character for REP that takes no columns), or whose
+/// pending reflow ([`Screen::take_reflow`]) no reflow gives (lines out of
+/// order, or past what a full history and the tallest screen hold). It
 /// does not check everything: a wide first half with no second half after
-/// it, for one, is let stand, as a screen once one column wide keeps one.
+/// it, for one, is let stand, as a screen once one column wide keeps one,
+/// and a pending reflow is not checked against the grid as it is now, which
+/// output and resizes since the reflow change.
 ///
 /// The serialized form is this version of vt1k's own ([`crate::VERSION`]),
 /// with nothing in it to tell versions apart: one written by another
@@ -303,7 +307,9 @@ impl Screen {
         self.alternate_allowed
     }
 
-    /// What the last reflow did to the lines, once.
+    /// What the last reflow did to the lines, once. From a deserialized
+    /// screen it is only as checked as [`Reflow`] says: its numbers are
+    /// bounded, but not by the lines the screen holds now.
     pub fn take_reflow(&mut self) -> Option<Reflow> {
         self.reflowed.take()
     }

@@ -131,13 +131,17 @@ whose inputs changed, judged from the PR's changed files. Not started.
   already implies it. It is kept so the tracker follows vte whole, not leaning
   on the parser; only `idle.rs`'s own tests, which drive the tracker without the
   parser's holding back, can show it wrong.
-- **A deserialized screen's pending reflow is not checked.** (2026-11-29, found
-  by tmxr's snapshot review; reproduced through tmxr.) `Screen::check` validates
-  the grids but not `reflowed`, so a forged snapshot can carry a `Reflow` whose
-  `lines` name rows far past the history; a host that follows the reflow
-  (`take_reflow`) indexes or adds with them and panics. tmxr refuses a loaded
-  screen with a reflow pending. vt1k could refuse one itself, or check each line
-  against the history it maps into.
+- **A deserialized screen's pending reflow is checked against the history's
+  capacity only.** (2026-11-29.) `Reflow::check` refuses what no reflow gives
+  (lines out of order, none, or past a full history and the tallest screen, more
+  rows dropped than the lines could fill), but `Screen::reflowed` is replaced on
+  each reflow and kept through output, height-only resizes and
+  `clear_scrollback`, so nothing in the grid as it is now bounds it, and the old
+  and new widths are not kept. So a forged line can still reach as far as
+  the capacity plus `u16::MAX`, and a long forged `lines` widens the bound on
+  `dropped`: a host should still not allocate by a reflow's numbers unchecked.
+  Keeping the reflow's grid sizes in `Reflow` would tighten it, at the cost of a
+  change to the serialized form.
 - **The normal screen's history capacity cannot be read while the alternate
   screen shows.** (2026-11-29.) `Screen::scrollback_capacity` reads the grid in
   view, which is the alternate one, so a host that saves its own copy of the

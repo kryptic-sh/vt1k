@@ -1,6 +1,8 @@
 //! Writes the seeds of the `snapshot_roundtrip` and `snapshot_load`
-//! targets from the `parser` target's seeds, and the `snapshot_load`
-//! regression input made rather than found ([`vt1k_fuzz::parted_sizes`]):
+//! targets from the `parser` target's seeds, a `snapshot_load` seed with a
+//! reflow pending ([`vt1k_fuzz::pending_reflow`]), and the `snapshot_load`
+//! regression inputs made rather than found ([`vt1k_fuzz::parted_sizes`],
+//! [`vt1k_fuzz::pending_reflow_with_line`]):
 //!
 //! ```sh
 //! cargo run --manifest-path fuzz/Cargo.toml --example snapshot_seeds
@@ -64,6 +66,18 @@ fn main() {
         let mut seed = postcard::to_allocvec(p.screen()).unwrap();
         seed.extend_from_slice(MORE_OUTPUT);
         std::fs::write(load.join(name), seed).unwrap();
+    }
+
+    let mut seed = postcard::to_allocvec(&vt1k_fuzz::pending_reflow()).unwrap();
+    seed.extend_from_slice(MORE_OUTPUT);
+    std::fs::write(load.join("reflow_pending"), seed).unwrap();
+
+    for (name, line) in vt1k_fuzz::forged_reflow_lines() {
+        std::fs::write(
+            fuzz.join("regressions/snapshot_load").join(name),
+            vt1k_fuzz::pending_reflow_with_line(line),
+        )
+        .unwrap();
     }
 
     let mut input = postcard::to_allocvec(&vt1k_fuzz::parted_sizes(false)).unwrap();

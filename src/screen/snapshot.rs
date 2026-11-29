@@ -52,9 +52,14 @@ impl Screen {
     /// [`Grid::check`] wants it, the history the normal screen's alone, the
     /// alternate screen's rows there while it shows, the two screens the
     /// same size (but while the alternate screen shows with reflow on,
-    /// which resizes the normal screen only once it goes), a tab stop flag
-    /// a column, the pen's hyperlink one it holds, attributes and modes the
-    /// program can set, and a last character (for REP) that takes columns.
+    /// which resizes the normal screen only once it goes), a pending reflow
+    /// one a reflow of the normal screen could have given ([`Reflow::check`]:
+    /// a host takes it to move its own line numbers, so each new number is
+    /// below the history's capacity plus `u16::MAX`, the tallest screen
+    /// ([`Reflow::MOST`]), which still lets one past the lines the screen
+    /// holds reach it), a tab stop flag a column, the pen's hyperlink one
+    /// it holds, attributes and modes the program can set, and a last
+    /// character (for REP) that takes columns.
     ///
     /// Screens the parser can leave are refused all the same, and make a
     /// host replay instead: the two screens' sizes apart with reflow off,
@@ -69,6 +74,9 @@ impl Screen {
         self.alternate_grid.check()?;
         if !self.grid.has_history() || self.alternate_grid.has_history() {
             return Err("a history is on the wrong screen");
+        }
+        if let Some(reflow) = &self.reflowed {
+            reflow.check(self.grid.history_capacity())?;
         }
         let alternate = self.mode(MODE_ALTERNATE_SCREEN);
         if alternate && !self.alternate_grid.has_rows() {
@@ -116,7 +124,7 @@ impl Screen {
 mod tests {
     use core::num::NonZeroU16;
 
-    use super::{MODE_ALTERNATE_SCREEN, Screen};
+    use super::{MODE_ALTERNATE_SCREEN, Reflow, Screen};
     use crate::Parser;
     use crate::grid::Size;
 
@@ -217,5 +225,177 @@ mod tests {
         s.alternate_off(1049);
         assert!(!s.alternate_screen());
         assert_eq!(s.check(), Err("the screens are not the same size"));
+    }
+
+    /// A screen with a reflow pending that dropped lines off its history:
+    /// its lines made taller by narrowing.
+    fn reflowed() -> Screen {
+        let mut s = screen();
+        s.set_reflow(true);
+        s.set_size(NonZeroU16::new(3).unwrap(), NonZeroU16::new(2).unwrap());
+        s
+    }
+
+    /// The pending reflow of `s`, to break.
+    fn reflow(s: &mut Screen) -> &mut Reflow {
+        s.reflowed.as_mut().unwrap()
+    }
+
+    /// The last line's new number in `s`'s pending reflow.
+    fn last(s: &Screen) -> usize {
+        s.reflowed.as_ref().unwrap().lines.last().unwrap().unwrap()
+    }
+
+    /// Real pending reflows load as they are: one that dropped lines, one
+    /// that did not, the last of several resizes (each replaces it), one
+    /// made as the alternate screen went, and one the grid has moved on
+    /// from (output, a resize to another height, the history cleared).
+    #[test]
+    fn a_pending_reflow_loads() {
+        let n = |v| NonZeroU16::new(v).unwrap();
+        let s = reflowed();
+        assert!(s.reflowed.as_ref().is_some_and(|r| r.dropped > 0));
+        let mut cases = alloc::vec![s];
+
+        let mut s = screen();
+        s.set_reflow(true);
+        s.set_size(n(3), n(20));
+        assert!(s.reflowed.as_ref().is_some_and(|r| r.dropped == 0));
+        cases.push(s);
+
+        let mut s = reflowed();
+        s.set_size(n(3), n(9));
+        s.set_size(n(3), n(1));
+        cases.push(s);
+
+        let mut s = screen();
+        s.set_reflow(true);
+        s.alternate_on(1049);
+        s.set_size(n(3), n(3));
+        assert!(s.reflowed.is_none());
+        s.alternate_off(1049);
+        assert!(s.reflowed.is_some());
+        cases.push(s);
+
+        let mut p = Parser::from_screen(reflowed());
+        p.process(b"more\r\nand more\r\n");
+        p.set_size(n(1), n(2));
+        let mut s = p.screen().clone();
+        s.clear_scrollback();
+        cases.push(s);
+
+        for (i, s) in cases.iter().enumerate() {
+            assert!(s.reflowed.is_some(), "case {i} has no reflow");
+            assert_eq!(s.check(), Ok(()), "case {i}");
+            assert_eq!(&reload(s).unwrap(), s, "case {i}");
+        }
+    }
+
+    /// Each reflow from every width to every other, of no history and of
+    /// some, over lines long, empty, wide and short, loads.
+    #[test]
+    fn every_small_reflow_loads() {
+        let n = |v| NonZeroU16::new(v).unwrap();
+        let output = "a long line of text that wraps\r\n\r\n日本語の行\r\nx\r\n\x1b[1mbold";
+        let mut loaded = 0;
+        for history in [0, 3, 40] {
+            for from in 1..=12 {
+                for to in 1..=12 {
+                    let mut p = Parser::new(n(4), n(from), history);
+                    p.screen_mut().set_reflow(true);
+                    p.process(output.as_bytes());
+                    p.set_size(n(3), n(to));
+                    let s = p.screen();
+                    assert_eq!(s.reflowed.is_some(), from != to);
+                    assert_eq!(s.check(), Ok(()), "{history} rows, {from} to {to}");
+                    loaded += 1;
+                }
+            }
+        }
+        assert_eq!(loaded, 3 * 12 * 12);
+    }
+
+    #[test]
+    fn a_broken_pending_reflow_is_refused() {
+        let first = "a pending reflow does not start at the first line";
+        let order = "a pending reflow's lines are out of order";
+        let past = "a pending reflow maps a line past a grid's lines";
+        let rows = "a pending reflow made more rows than its lines fill";
+        let breaks: &[Break] = &[
+            (
+                |s| reflow(s).lines.clear(),
+                "a pending reflow maps no lines",
+            ),
+            (
+                |s| {
+                    let lines = s.grid.history_capacity() + Reflow::MOST + 1;
+                    let last = Some(last(s));
+                    reflow(s).lines.resize(lines, last);
+                },
+                "a pending reflow maps more lines than a grid holds",
+            ),
+            (|s| reflow(s).dropped = 0, first),
+            (|s| reflow(s).lines[0] = Some(0), first),
+            (|s| reflow(s).lines.push(None), order),
+            (
+                |s| {
+                    let last = last(s);
+                    reflow(s).lines.push(Some(last - 1));
+                },
+                order,
+            ),
+            // The forged line that made tmxr panic.
+            (|s| reflow(s).lines.push(Some(usize::MAX)), past),
+            (
+                |s| {
+                    let line = s.grid.history_capacity() + Reflow::MOST;
+                    reflow(s).lines.push(Some(line));
+                },
+                past,
+            ),
+            (|s| reflow(s).dropped = usize::MAX, rows),
+            (
+                |s| {
+                    let last = last(s);
+                    let r = reflow(s);
+                    r.dropped = r.lines.len() * Reflow::MOST - last;
+                },
+                rows,
+            ),
+        ];
+        for (i, (break_it, why)) in breaks.iter().enumerate() {
+            let mut s = reflowed();
+            break_it(&mut s);
+            assert_eq!(s.check(), Err(*why), "break {i}");
+            assert!(reload(&s).is_err(), "break {i} loaded");
+        }
+    }
+
+    /// The bounds that break a pending reflow, one short of breaking it,
+    /// load: each is the bound itself and not one tighter.
+    #[test]
+    fn a_pending_reflow_at_its_bounds_loads() {
+        let limits: &[fn(&mut Screen)] = &[
+            |s| {
+                let lines = s.grid.history_capacity() + Reflow::MOST;
+                let last = Some(last(s));
+                reflow(s).lines.resize(lines, last);
+            },
+            |s| {
+                let line = s.grid.history_capacity() + Reflow::MOST - 1;
+                reflow(s).lines.push(Some(line));
+            },
+            |s| {
+                let last = last(s);
+                let r = reflow(s);
+                r.dropped = r.lines.len() * Reflow::MOST - last - 1;
+            },
+        ];
+        for (i, limit) in limits.iter().enumerate() {
+            let mut s = reflowed();
+            limit(&mut s);
+            assert_eq!(s.check(), Ok(()), "limit {i}");
+            assert_eq!(reload(&s).unwrap(), s, "limit {i}");
+        }
     }
 }
