@@ -131,15 +131,22 @@ impl Grid {
 
     /// It is a grid as the screen keeps one: a row for each of its rows,
     /// each as wide as it (or none, where it keeps no history, for an
-    /// alternate screen not yet shown); the cursor and the saved cursor on
-    /// it (a column up to its width, where a character just went into the
-    /// last); the scroll region on it; and the history no longer than its
-    /// capacity, scrolled back no further than its length.
+    /// alternate screen not yet shown, and then all else as a new grid of
+    /// its size has it, as nothing but a resize reaches it until it shows);
+    /// the cursor and the saved cursor on it (a column up to its width,
+    /// where a character just went into the last); the scroll region on it;
+    /// and the history no longer than its capacity, scrolled back no
+    /// further than its length.
     #[cfg(feature = "serde")]
     pub fn check(&self) -> Result<(), &'static str> {
         let (rows, cols) = (self.size.rows(), self.size.cols());
         if self.rows.len() != usize::from(rows) && (self.has_rows() || self.has_history()) {
             return Err("a grid's rows are not as many as its height");
+        }
+        // `set_size` moves the cursor of a grid without rows by none, so a
+        // cursor off a new grid's would stay there, past a shorter grid.
+        if !self.has_rows() && *self != Self::new(self.size, None) {
+            return Err("a grid without rows is not as a new one");
         }
         for row in &self.rows {
             row.check(cols)?;
@@ -809,12 +816,48 @@ mod tests {
         assert!(g.history.as_ref().unwrap().unbounded_len > 0);
     }
 
-    /// An alternate screen not yet shown has no rows, and keeps no history.
+    /// An alternate screen not yet shown has no rows, and keeps no history:
+    /// as a new grid has it, and so after a resize too.
     #[test]
     fn a_grid_without_history_may_have_no_rows() {
-        let mut g = grid();
-        g.history = None;
-        g.rows.clear();
+        let mut g = Grid::new(grid().size, None);
         assert_eq!(g.check(), Ok(()));
+        let n = |v| core::num::NonZeroU16::new(v).unwrap();
+        for (rows, cols) in [(2, 14), (7, 4), (1, 1)] {
+            g.set_size(
+                Size {
+                    rows: n(rows),
+                    cols: n(cols),
+                },
+                |_| {},
+            );
+            assert_eq!(g.check(), Ok(()), "{rows}x{cols}");
+        }
+    }
+
+    /// A grid without rows that is not as a new one is refused, though
+    /// each change is on the grid: a resize would leave it so, the cursor
+    /// past a shorter grid's rows.
+    #[test]
+    fn a_grid_without_rows_moved_off_a_new_ones_is_refused() {
+        let breaks: &[fn(&mut Grid)] = &[
+            |g| g.pos.row = 2,
+            |g| g.pos.col = 1,
+            |g| g.saved_pos.row = 1,
+            |g| g.saved_pos.col = 1,
+            |g| g.scroll_top = 1,
+            |g| g.scroll_bottom = 1,
+            |g| g.origin_mode = true,
+            |g| g.saved_origin_mode = true,
+        ];
+        for (i, break_it) in breaks.iter().enumerate() {
+            let mut g = Grid::new(grid().size, None);
+            break_it(&mut g);
+            assert_eq!(
+                g.check(),
+                Err("a grid without rows is not as a new one"),
+                "break {i}"
+            );
+        }
     }
 }

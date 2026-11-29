@@ -70,6 +70,10 @@ fn every_snapshot_load_regression_is_refused_for_its_reason() {
             "alternate-sizes-apart-reflow-off",
             alternate_sizes_apart_reflow_off,
         ),
+        (
+            "alternate-rowless-cursor-moved",
+            alternate_rowless_cursor_moved,
+        ),
     ];
     // Those `forged_reflow_lines` names, each with the line it adds.
     let forged = vt1k_fuzz::forged_reflow_lines();
@@ -95,6 +99,27 @@ fn every_snapshot_load_regression_is_refused_for_its_reason() {
         checked += 1;
     }
     assert_eq!(checked, reasons.len() + forged.len());
+}
+
+/// A 4x9 screen, found by tmxr's snapshot_load target, whose alternate
+/// screen was never shown (no rows) but has its cursor on row 2: postcard
+/// writes that grid as its size (4, 9), cursor (2, 0), saved cursor
+/// (0, 0) and no rows. With the cursor's row put back to 0 it loads, so
+/// the cursor is what is refused; it loaded before vt1k refused it, and a
+/// resize to two rows then left the cursor past them, so that the screen
+/// was refused only from then on.
+fn alternate_rowless_cursor_moved(data: &[u8]) {
+    let grid = [4, 9, 2, 0, 0, 0, 0];
+    let at: Vec<usize> = (0..=data.len() - grid.len())
+        .filter(|&i| data[i..i + grid.len()] == grid)
+        .collect();
+    let [at] = at[..] else {
+        panic!("not one rowless 4x9 grid with its cursor on row 2: {at:?}");
+    };
+    let mut moved_back = data.to_vec();
+    moved_back[at + 2] = 0;
+    let screen = postcard::from_bytes::<Screen>(&moved_back).unwrap();
+    assert!(!screen.alternate_screen());
 }
 
 /// [`vt1k_fuzz::parted_sizes`] with reflow off and the output that makes

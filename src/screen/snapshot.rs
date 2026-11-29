@@ -207,6 +207,34 @@ mod tests {
         }
     }
 
+    /// An alternate screen never shown (the program may not switch to it)
+    /// keeps its rowless grid as a new one through output and resizes, and
+    /// loads; with its cursor moved off the top left, as no parser moves it,
+    /// it is refused at once: loaded, a resize to fewer rows would leave the
+    /// cursor past them, and the screen refused only from then on (as tmxr's
+    /// fuzzer found it, from 4x9 to 7x4 to 2x14).
+    #[test]
+    fn an_alternate_screen_never_shown_loads_only_as_a_new_one() {
+        let n = |v| NonZeroU16::new(v).unwrap();
+        let mut p = Parser::new(n(4), n(9), 4);
+        p.screen_mut().set_alternate_allowed(false);
+        p.process(b"one\r\ntwo\r\n\x1b[?1049h\x1b[3;5Hthree\x1b[?1049l");
+        for (rows, cols) in [(7, 4), (2, 14)] {
+            p.set_size(n(rows), n(cols));
+            p.process(b"\x1b[?1049h\x1b[999Btext\r\n\x1b[?1049l\x1b[999Smore\r\n");
+            let s = p.screen();
+            assert!(!s.alternate_grid.has_rows());
+            assert_eq!(reload(s).unwrap(), *s, "{rows}x{cols}");
+        }
+
+        let mut s = Parser::new(n(4), n(9), 4).screen().clone();
+        s.set_alternate_allowed(false);
+        s.alternate_grid
+            .put_pos(crate::grid::Pos { row: 2, col: 0 });
+        assert_eq!(s.check(), Err("a grid without rows is not as a new one"));
+        assert!(reload(&s).is_err());
+    }
+
     /// The screens' sizes differ, resized with reflow on while the
     /// alternate screen shows: they load while it shows with reflow on, and
     /// are refused once reflow is off, while it still shows and once it has

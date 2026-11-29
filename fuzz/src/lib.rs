@@ -583,7 +583,9 @@ pub static ROUNDTRIP_RESUMED: AtomicUsize = AtomicUsize::new(0);
 /// The first idle point's screen goes through serde (postcard) and must
 /// come back equal; the others are cloned, a snapshot costing about ten
 /// times a clone (6.5 µs against 0.64 µs per idle point, measured on
-/// 2026-11-29 over a shell session's output on a 6x12 screen).
+/// 2026-11-29 over a shell session's output on a 6x12 screen). The screen
+/// at the end, after the resize and all the output, goes through serde
+/// too.
 ///
 /// Header: rows, columns, options (bit 0 reflow, bit 1 history, bit 2 no
 /// alternate screen, bit 3 the view scrolled back), the first call's
@@ -656,6 +658,9 @@ pub fn snapshot_roundtrip(data: &[u8]) {
         assert_eq!(p.callbacks(), whole.callbacks(), "callbacks differ");
         assert_eq!(p.screen(), whole.screen(), "screens differ");
     }
+    // After the resize and all the output too, not only at the first idle
+    // point: a screen the parser made always loads.
+    check_reloads(whole.screen(), "at the end");
 }
 
 /// The rows of [`parted_sizes`]' screen, before and after its resize.
@@ -782,27 +787,39 @@ fn check_reflow(screen: &Screen) {
     }
 }
 
+/// `screen` through serde (postcard) comes back equal: a screen the
+/// parser left is one deserializing loads, whatever led to it.
+fn check_reloads(screen: &Screen, after: &str) {
+    let bytes = postcard::to_allocvec(screen).expect("a screen serializes");
+    let again: Screen =
+        postcard::from_bytes(&bytes).unwrap_or_else(|e| panic!("a screen refused {after}: {e}"));
+    assert!(again == *screen, "a screen changed through serde {after}");
+}
+
 /// Any bytes as a snapshot (postcard) are refused or give a screen that
 /// stays inside itself (`check_bounds`) with a pending reflow a host can
-/// follow (`check_reflow`), serializes to one equal to it, and stays
-/// inside itself after more output (the bytes after the snapshot's, with
-/// resizes it asks for), resizes, and a view scrolled back.
+/// follow (`check_reflow`), and that serializes to one that loads equal to
+/// it (`check_reloads`), and does all three again after more output (the
+/// bytes after the snapshot's, with resizes it asks for), resizes, a view
+/// scrolled back and the alternate screen shown and left: a loaded screen
+/// the parser could not have made can load and be refused only later, which
+/// checking after each step catches.
 pub fn snapshot_load(data: &[u8]) {
     let Ok((screen, rest)) = postcard::take_from_bytes::<Screen>(data) else {
         return;
     };
-    check_bounds(&screen, false);
-    check_reflow(&screen);
-    let bytes = postcard::to_allocvec(&screen).expect("a screen serializes");
-    let again: Screen = postcard::from_bytes(&bytes)
-        .unwrap_or_else(|e| panic!("a loaded screen refused again: {e}"));
-    assert!(again == screen, "a loaded screen changed through serde");
+    let check = |screen: &Screen, after: &str| {
+        check_bounds(screen, false);
+        check_reflow(screen);
+        check_reloads(screen, after);
+    };
+    check(&screen, "once loaded");
 
     let mut p = Parser::from_screen_with_callbacks(screen, Host { one_column: false });
     p.process(rest);
-    check_bounds(p.screen(), false);
+    check(p.screen(), "after more output");
     p.screen_mut().set_scrollback(usize::MAX);
-    check_bounds(p.screen(), false);
+    check(p.screen(), "scrolled back");
     let (rows, cols) = p.screen().size();
     for (rows, cols) in [
         (rows.get().saturating_add(3), cols.get() / 2),
@@ -810,8 +827,8 @@ pub fn snapshot_load(data: &[u8]) {
     ] {
         let n = |v: u16| NonZeroU16::new(v.clamp(1, 150)).unwrap_or(NonZeroU16::MIN);
         p.set_size(n(rows), n(cols));
-        check_bounds(p.screen(), false);
+        check(p.screen(), "after a resize");
         p.process(b"\x1b[?1049h\x1b[999Btext\r\n\x1b[?1049l\x1b[999Smore\r\n");
-        check_bounds(p.screen(), false);
+        check(p.screen(), "after the alternate screen");
     }
 }

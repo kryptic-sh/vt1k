@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Deserializing a `Screen` (the `serde` feature) refuses an alternate screen
+  never shown whose grid is not as a new one**: no rows, but its cursor, saved
+  cursor, scroll region or origin mode moved. The parser never moves them before
+  the alternate screen first shows. A resize of such a grid resets its scroll
+  region and keeps its saved cursor on it, but leaves its cursor's row (and the
+  origin flags) where they are, so a screen with that cursor on a lower row
+  loaded and then, resized to fewer rows than the cursor's, serialized into one
+  deserializing refused ("a cursor is outside its grid"). It is now refused at
+  load: "a grid without rows is not as a new one".
+
 ## [0.2.1] - 2026-11-29
 
 ### Added
