@@ -51,19 +51,19 @@ impl Screen {
     /// It is a screen the parser could have left: each grid as
     /// [`Grid::check`] wants it, the history the normal screen's alone, the
     /// alternate screen's rows there while it shows, the two screens the
-    /// same size while the normal screen shows (the alternate screen,
-    /// resized with reflow on, leaves the normal screen its size until it
-    /// goes; the tab stops follow the alternate screen), a tab stop flag
+    /// same size (but while the alternate screen shows with reflow on,
+    /// which resizes the normal screen only once it goes), a tab stop flag
     /// a column, the pen's hyperlink one it holds, attributes and modes the
     /// program can set, and a last character (for REP) that takes columns.
     ///
-    /// One screen the parser can leave is refused all the same, and makes a
-    /// host replay instead: the two screens' sizes apart once the alternate
-    /// screen has gone, which reflow turned off while it showed after a
-    /// resize leads to. Its tab stops are then not as many as the normal
-    /// screen's columns, which `Screen::tab` already trips over
-    /// (docs/backlog.md). While the alternate screen still shows, that
-    /// screen loads: only leaving it breaks it.
+    /// Screens the parser can leave are refused all the same, and make a
+    /// host replay instead: the two screens' sizes apart with reflow off,
+    /// which turning reflow off while the alternate screen shows after a
+    /// resize leads to, whether it still shows or has gone. `alternate_off`
+    /// resizes the normal screen only with reflow on, so once the alternate
+    /// screen goes the tab stops are not as many as the normal screen's
+    /// columns, and a tab or back tab panics (docs/backlog.md). Loading the
+    /// state before that would let more output reach the panic.
     fn check(&self) -> Result<(), &'static str> {
         self.grid.check()?;
         self.alternate_grid.check()?;
@@ -74,7 +74,7 @@ impl Screen {
         if alternate && !self.alternate_grid.has_rows() {
             return Err("the alternate screen shows with no rows");
         }
-        if self.grid.size() != self.alternate_grid.size() && !alternate {
+        if self.grid.size() != self.alternate_grid.size() && !(alternate && self.reflow) {
             return Err("the screens are not the same size");
         }
         if self.tabs.len() != usize::from(self.alternate_grid.size().cols()) {
@@ -200,11 +200,11 @@ mod tests {
     }
 
     /// The screens' sizes differ, resized with reflow on while the
-    /// alternate screen shows: they load while it shows, reflow on or
-    /// turned off since, and are refused once it has gone with reflow off,
-    /// which leaves them apart.
+    /// alternate screen shows: they load while it shows with reflow on, and
+    /// are refused once reflow is off, while it still shows and once it has
+    /// gone, as leaving it then makes a tab panic.
     #[test]
-    fn screens_of_two_sizes_load_only_while_the_alternate_screen_shows() {
+    fn screens_of_two_sizes_load_only_while_the_alternate_screen_shows_with_reflow() {
         let mut s = screen();
         s.set_reflow(true);
         s.alternate_on(1049);
@@ -212,7 +212,8 @@ mod tests {
         assert_ne!(s.grid.size(), s.alternate_grid.size());
         assert_eq!(reload(&s).unwrap(), s);
         s.set_reflow(false);
-        assert_eq!(reload(&s).unwrap(), s);
+        assert_eq!(s.check(), Err("the screens are not the same size"));
+        assert!(reload(&s).is_err());
         s.alternate_off(1049);
         assert!(!s.alternate_screen());
         assert_eq!(s.check(), Err("the screens are not the same size"));

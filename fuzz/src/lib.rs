@@ -658,6 +658,30 @@ pub fn snapshot_roundtrip(data: &[u8]) {
     }
 }
 
+/// A screen whose two screens' sizes parted: 4 rows of 16, reflow on, the
+/// alternate screen shown, then resized to 8 columns, which leaves the
+/// normal screen at 16 until the alternate screen goes. With `reflow_off`,
+/// reflow is then turned off, and leaving the alternate screen keeps the
+/// sizes apart: such a screen is refused, as [`PARTED_SIZES_OUTPUT`] after
+/// it would panic (vt1k's docs/backlog.md). The `snapshot_load` regression
+/// input `alternate-sizes-apart-reflow-off` is this screen serialized and
+/// that output.
+#[must_use]
+pub fn parted_sizes(reflow_off: bool) -> Screen {
+    let n = |v| NonZeroU16::new(v).unwrap_or(NonZeroU16::MIN);
+    let mut p = Parser::new(n(4), n(16), 0);
+    p.screen_mut().set_reflow(true);
+    p.process(b"\x1b[?1049h");
+    p.set_size(n(4), n(8));
+    if reflow_off {
+        p.screen_mut().set_reflow(false);
+    }
+    p.screen().clone()
+}
+
+/// Output that leaves the alternate screen, clears the tab stops and tabs.
+pub const PARTED_SIZES_OUTPUT: &[u8] = b"\x1b[?1049l\x1b[3g\t";
+
 /// Any bytes as a snapshot (postcard) are refused or give a screen that
 /// stays inside itself ([`check_bounds`]), serializes to one equal to it,
 /// and stays inside itself after more output (the bytes after the

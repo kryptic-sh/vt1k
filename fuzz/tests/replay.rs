@@ -64,8 +64,13 @@ type Reason = fn(&[u8]);
 
 #[test]
 fn every_snapshot_load_regression_is_refused_for_its_reason() {
-    let reasons: &[(&str, Reason)] =
-        &[("second-half-alone-with-text", second_half_alone_with_text)];
+    let reasons: &[(&str, Reason)] = &[
+        ("second-half-alone-with-text", second_half_alone_with_text),
+        (
+            "alternate-sizes-apart-reflow-off",
+            alternate_sizes_apart_reflow_off,
+        ),
+    ];
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("regressions/snapshot_load");
     let mut checked = 0;
     for entry in std::fs::read_dir(dir).unwrap() {
@@ -84,6 +89,19 @@ fn every_snapshot_load_regression_is_refused_for_its_reason() {
         checked += 1;
     }
     assert_eq!(checked, reasons.len());
+}
+
+/// [`vt1k_fuzz::parted_sizes`] with reflow off and the output that makes
+/// it panic: the input is that screen serialized and that output, and the
+/// same screen with reflow still on, the one byte apart, loads.
+fn alternate_sizes_apart_reflow_off(data: &[u8]) {
+    let mut expected = postcard::to_allocvec(&vt1k_fuzz::parted_sizes(true)).unwrap();
+    expected.extend_from_slice(vt1k_fuzz::PARTED_SIZES_OUTPUT);
+    assert_eq!(data, expected, "not the screen it names; make it again");
+    let on = postcard::to_allocvec(&vt1k_fuzz::parted_sizes(false)).unwrap();
+    let apart = (0..on.len()).filter(|&i| on[i] != data[i]).count();
+    assert_eq!(apart, 1, "reflow is not the one byte apart");
+    assert!(postcard::from_bytes::<Screen>(&on).is_ok());
 }
 
 /// One cell, a byte of text with the second-half flag (0x40), after a cell

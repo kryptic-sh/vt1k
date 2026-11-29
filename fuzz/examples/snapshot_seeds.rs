@@ -1,5 +1,6 @@
 //! Writes the seeds of the `snapshot_roundtrip` and `snapshot_load` targets
-//! from the `parser` target's seeds: `cargo run --manifest-path
+//! from the `parser` target's seeds, and the `snapshot_load` regression
+//! input made rather than found ([`vt1k_fuzz::parted_sizes`]): `cargo run --manifest-path
 //! fuzz/Cargo.toml --example snapshot_seeds`. The `snapshot_load` seeds are
 //! serialized screens, so they go stale with the serialized form; the
 //! replay test fails when one no longer loads, and this makes them again.
@@ -59,6 +60,14 @@ fn main() {
         seed.extend_from_slice(MORE_OUTPUT);
         std::fs::write(load.join(name), seed).unwrap();
     }
+
+    let mut input = postcard::to_allocvec(&vt1k_fuzz::parted_sizes(true)).unwrap();
+    input.extend_from_slice(vt1k_fuzz::PARTED_SIZES_OUTPUT);
+    std::fs::write(
+        fuzz.join("regressions/snapshot_load/alternate-sizes-apart-reflow-off"),
+        input,
+    )
+    .unwrap();
 
     let mut seed = vec![3, 9, 2, 0, 90, 0x35];
     seed.extend(EVERY_SEQUENCE.iter().copied().flatten());
