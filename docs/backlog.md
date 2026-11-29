@@ -142,11 +142,6 @@ whose inputs changed, judged from the PR's changed files. Not started.
   `dropped`: a host should still not allocate by a reflow's numbers unchecked.
   Keeping the reflow's grid sizes in `Reflow` would tighten it, at the cost of a
   change to the serialized form.
-- **The normal screen's history capacity cannot be read while the alternate
-  screen shows.** (2026-11-29.) `Screen::scrollback_capacity` reads the grid in
-  view, which is the alternate one, so a host that saves its own copy of the
-  limit cannot check it against a loaded screen until the program leaves the
-  alternate screen. An accessor for the normal grid's capacity would close it.
 - **The fuzz crate's docs warn** (2026-11-29):
   `cargo doc --manifest-path fuzz/Cargo.toml --no-deps` reports `parser` linking
   to the private `check_bounds` and `capture` to the private `check_reads`; CI

@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **`Screen::normal_screen_scrollback_capacity`**: the most rows of history the
+  normal screen keeps, whichever screen shows. `Screen::scrollback_capacity`
+  reads the screen in view, so while the alternate screen shows it gives 0 and a
+  host could not check its own copy of the limit against a loaded screen.
+
 ### Fixed
 
 - **Deserializing a `Screen` (the `serde` feature) checks its pending reflow**,

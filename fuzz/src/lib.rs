@@ -763,21 +763,14 @@ pub fn pending_reflow_with_line(line: usize) -> Vec<u8> {
 /// each below the normal screen's history capacity and the tallest screen;
 /// and a host counting the lines dropped from none can add the reflow's
 /// `dropped` and then each line to it, as tmxr follows a reflow.
-///
-/// While the alternate screen shows the history capacity in view is the
-/// alternate screen's, none, so the reflow is followed only while the
-/// normal screen shows.
 fn check_reflow(screen: &Screen) {
     let mut screen = screen.clone();
-    if screen.alternate_screen() {
-        return;
-    }
     let Some(reflow) = screen.take_reflow() else {
         return;
     };
     assert!(reflow.lines.is_sorted(), "a reflow's lines out of order");
     let most = screen
-        .scrollback_capacity()
+        .normal_screen_scrollback_capacity()
         .saturating_add(usize::from(u16::MAX));
     for &line in reflow.lines.iter().flatten() {
         assert!(line < most, "a reflow's line {line} past {most}");

@@ -360,10 +360,18 @@ impl Screen {
         self.grid().history_len()
     }
 
-    /// The most rows of history kept.
+    /// The most rows of history kept (none on the alternate screen).
     #[must_use]
     pub fn scrollback_capacity(&self) -> usize {
         self.grid().history_capacity()
+    }
+
+    /// The most rows of history the normal screen keeps, whichever screen
+    /// shows: [`Screen::scrollback_capacity`] reads the screen in view,
+    /// which while the alternate screen shows keeps none.
+    #[must_use]
+    pub fn normal_screen_scrollback_capacity(&self) -> usize {
+        self.grid.history_capacity()
     }
 
     /// Scroll the view back `rows` rows into the history (0 for the
