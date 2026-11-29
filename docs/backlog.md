@@ -131,3 +131,7 @@ whose inputs changed, judged from the PR's changed files. Not started.
   already implies it. It is kept so the tracker follows vte whole, not leaning
   on the parser; only `idle.rs`'s own tests, which drive the tracker without the
   parser's holding back, can show it wrong.
+- **The fuzz crate's docs warn** (2026-11-29):
+  `cargo doc --manifest-path fuzz/Cargo.toml --no-deps` reports `parser` linking
+  to the private `check_bounds` and `capture` to the private `check_reads`; CI
+  does not build those docs.

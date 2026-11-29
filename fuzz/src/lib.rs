@@ -658,11 +658,14 @@ pub fn snapshot_roundtrip(data: &[u8]) {
     }
 }
 
-/// The size [`parted_sizes`] starts at, and the one it resizes to while
-/// the alternate screen shows: as tall, narrower.
-const PARTED_ROWS: u16 = 4;
-const PARTED_COLS: u16 = 16;
-const PARTED_ALTERNATE_COLS: u16 = 8;
+/// The rows of [`parted_sizes`]' screen, before and after its resize.
+pub const PARTED_ROWS: u16 = 4;
+/// The columns [`parted_sizes`]' screen starts with, which the normal
+/// screen keeps while the alternate screen shows.
+pub const PARTED_COLS: u16 = 16;
+/// The columns [`parted_sizes`] resizes to while the alternate screen
+/// shows.
+pub const PARTED_ALTERNATE_COLS: u16 = 8;
 
 /// A screen whose two screens' sizes parted: reflow on, the alternate
 /// screen shown, then resized narrower ([`PARTED_COLS`] to
@@ -688,7 +691,7 @@ pub fn parted_sizes(reflow: bool) -> Screen {
 pub const PARTED_SIZES_OUTPUT: &[u8] = b"\x1b[?1049l\x1b[3g\t";
 
 /// Any bytes as a snapshot (postcard) are refused or give a screen that
-/// stays inside itself ([`check_bounds`]), serializes to one equal to it,
+/// stays inside itself (`check_bounds`), serializes to one equal to it,
 /// and stays inside itself after more output (the bytes after the
 /// snapshot's, with resizes it asks for), resizes, and a view scrolled back.
 pub fn snapshot_load(data: &[u8]) {
