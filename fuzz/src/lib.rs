@@ -12,6 +12,7 @@
 //! bytes and then real terminal output.
 
 use core::num::NonZeroU16;
+use core::sync::atomic::{AtomicUsize, Ordering};
 
 use vt1k::capture::RowContents;
 use vt1k::{Callbacks, Cell, Parser, Screen};
@@ -558,44 +559,77 @@ pub fn capture(data: &[u8]) {
     assert_eq!(s.cursor_position(), l.cursor_position());
 }
 
+/// The most rows and columns [`snapshot_roundtrip`] gives a screen: few,
+/// as it takes a snapshot at nearly every byte.
+const ROUNDTRIP_ROWS: u8 = 8;
+const ROUNDTRIP_COLS: u8 = 16;
+
+/// How many snapshots [`snapshot_roundtrip`] has taken through serde, and
+/// at how many idle points it resumed, for the replay test to see that
+/// its seeds reach both.
+pub static ROUNDTRIP_SERIALIZED: AtomicUsize = AtomicUsize::new(0);
+pub static ROUNDTRIP_RESUMED: AtomicUsize = AtomicUsize::new(0);
+
 /// [`Parser::is_idle`] against vte itself: output fed in a first call and
 /// then a byte at a time, and at every point the parser calls idle a parser
 /// built afresh from its screen ([`Parser::from_screen_with_callbacks`])
 /// put in its place to take the rest; at the end, the same screen and
 /// callbacks, and the same state after what vte still held is shown (as
-/// [`chunking`] shows it), as a parser fed it all in one call. A point
-/// called idle wrongly drops the sequence or character open there, which
-/// the rest of the output then reads differently.
+/// [`chunking`] shows it), as a parser fed it all with the host's one step
+/// (below) between two calls. A point called idle wrongly drops the
+/// sequence or character open there, which the rest of the output then
+/// reads differently.
 ///
 /// The first idle point's screen goes through serde (postcard) and must
-/// come back equal; the others are cloned, as a snapshot costs ten times a
-/// clone and is taken at nearly every byte. Screens are small (up to 8
-/// rows of 16 columns) for the same reason.
+/// come back equal; the others are cloned, a snapshot costing about ten
+/// times a clone (6.5 µs against 0.64 µs per idle point, measured on
+/// 2026-11-29 over a shell session's output on a 6x12 screen).
 ///
-/// Header: rows, columns, options (bit 1 history, bit 2 no alternate
-/// screen), the first call's length.
+/// Header: rows, columns, options (bit 0 reflow, bit 1 history, bit 2 no
+/// alternate screen, bit 3 the view scrolled back), the first call's
+/// length, where in the rest the host steps in, and the size it resizes to
+/// there (rows in the high four bits, columns in the low four), before
+/// scrolling the view back (with bit 3).
 pub fn snapshot_roundtrip(data: &[u8]) {
-    let &[rows, cols, options, first, ref rest @ ..] = data else {
+    let &[rows, cols, options, first, at, resize, ref rest @ ..] = data else {
         return;
     };
     let n = |v: u8, max: u8| NonZeroU16::new(u16::from(v % max) + 1).unwrap_or(NonZeroU16::MIN);
-    let (rows, cols) = (n(rows, 8), n(cols, 16));
+    let (rows, cols) = (n(rows, ROUNDTRIP_ROWS), n(cols, ROUNDTRIP_COLS));
+    let resize = (
+        n(resize >> 4, ROUNDTRIP_ROWS),
+        n(resize & 0xf, ROUNDTRIP_COLS),
+    );
     let history = if options & 2 != 0 { 8 } else { 0 };
     let new = || {
         let mut p = Parser::new_with_callbacks(rows, cols, history, Log::default());
+        p.screen_mut().set_reflow(options & 1 != 0);
         p.screen_mut().set_alternate_allowed(options & 4 == 0);
         p
     };
-    let mut whole = new();
-    whole.process(rest);
+    let step = |p: &mut Parser<Log>| {
+        p.set_size(resize.0, resize.1);
+        if options & 8 != 0 {
+            p.screen_mut().set_scrollback(usize::from(at % 4) + 1);
+        }
+    };
 
     let (head, tail) = rest.split_at(usize::from(first).min(rest.len()));
+    let at = usize::from(at) % (tail.len() + 1);
+    let mut whole = new();
+    whole.process(&rest[..head.len() + at]);
+    step(&mut whole);
+    whole.process(&rest[head.len() + at..]);
+
     let mut p = new();
     p.process(head);
     let mut serialized = false;
     for i in 0..=tail.len() {
         if i > 0 {
             p.process(&tail[i - 1..i]);
+        }
+        if i == at {
+            step(&mut p);
         }
         if !p.is_idle() {
             continue;
@@ -604,12 +638,14 @@ pub fn snapshot_roundtrip(data: &[u8]) {
             p.screen().clone()
         } else {
             serialized = true;
+            ROUNDTRIP_SERIALIZED.fetch_add(1, Ordering::Relaxed);
             let bytes = postcard::to_allocvec(p.screen()).expect("a screen serializes");
             let screen: Screen = postcard::from_bytes(&bytes)
                 .unwrap_or_else(|e| panic!("its own screen refused: {e}"));
             assert!(screen == *p.screen(), "the screen changed through serde");
             screen
         };
+        ROUNDTRIP_RESUMED.fetch_add(1, Ordering::Relaxed);
         let log = core::mem::take(p.callbacks_mut());
         p = Parser::from_screen_with_callbacks(screen, log);
     }
