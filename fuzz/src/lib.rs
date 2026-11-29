@@ -658,24 +658,29 @@ pub fn snapshot_roundtrip(data: &[u8]) {
     }
 }
 
-/// A screen whose two screens' sizes parted: 4 rows of 16, reflow on, the
-/// alternate screen shown, then resized to 8 columns, which leaves the
-/// normal screen at 16 until the alternate screen goes. With `reflow_off`,
-/// reflow is then turned off, and leaving the alternate screen keeps the
-/// sizes apart: such a screen is refused, as [`PARTED_SIZES_OUTPUT`] after
-/// it would panic (vt1k's docs/backlog.md). The `snapshot_load` regression
-/// input `alternate-sizes-apart-reflow-off` is this screen serialized and
-/// that output.
+/// The size [`parted_sizes`] starts at, and the one it resizes to while
+/// the alternate screen shows: as tall, narrower.
+const PARTED_ROWS: u16 = 4;
+const PARTED_COLS: u16 = 16;
+const PARTED_ALTERNATE_COLS: u16 = 8;
+
+/// A screen whose two screens' sizes parted: reflow on, the alternate
+/// screen shown, then resized narrower ([`PARTED_COLS`] to
+/// [`PARTED_ALTERNATE_COLS`]), which leaves the normal screen its width
+/// until the alternate screen goes. Unless `reflow` stays on, it is then
+/// turned off, and leaving the alternate screen keeps the sizes apart: such
+/// a screen is refused, as [`PARTED_SIZES_OUTPUT`] after it would panic
+/// (vt1k's docs/backlog.md). The `snapshot_load` regression input
+/// `alternate-sizes-apart-reflow-off` is the screen with `reflow` off,
+/// serialized, and that output.
 #[must_use]
-pub fn parted_sizes(reflow_off: bool) -> Screen {
+pub fn parted_sizes(reflow: bool) -> Screen {
     let n = |v| NonZeroU16::new(v).unwrap_or(NonZeroU16::MIN);
-    let mut p = Parser::new(n(4), n(16), 0);
+    let mut p = Parser::new(n(PARTED_ROWS), n(PARTED_COLS), 0);
     p.screen_mut().set_reflow(true);
     p.process(b"\x1b[?1049h");
-    p.set_size(n(4), n(8));
-    if reflow_off {
-        p.screen_mut().set_reflow(false);
-    }
+    p.set_size(n(PARTED_ROWS), n(PARTED_ALTERNATE_COLS));
+    p.screen_mut().set_reflow(reflow);
     p.screen().clone()
 }
 

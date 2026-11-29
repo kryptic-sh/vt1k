@@ -95,10 +95,10 @@ fn every_snapshot_load_regression_is_refused_for_its_reason() {
 /// it panic: the input is that screen serialized and that output, and the
 /// same screen with reflow still on, the one byte apart, loads.
 fn alternate_sizes_apart_reflow_off(data: &[u8]) {
-    let mut expected = postcard::to_allocvec(&vt1k_fuzz::parted_sizes(true)).unwrap();
+    let mut expected = postcard::to_allocvec(&vt1k_fuzz::parted_sizes(false)).unwrap();
     expected.extend_from_slice(vt1k_fuzz::PARTED_SIZES_OUTPUT);
     assert_eq!(data, expected, "not the screen it names; make it again");
-    let on = postcard::to_allocvec(&vt1k_fuzz::parted_sizes(false)).unwrap();
+    let on = postcard::to_allocvec(&vt1k_fuzz::parted_sizes(true)).unwrap();
     let apart = (0..on.len()).filter(|&i| on[i] != data[i]).count();
     assert_eq!(apart, 1, "reflow is not the one byte apart");
     assert!(postcard::from_bytes::<Screen>(&on).is_ok());
