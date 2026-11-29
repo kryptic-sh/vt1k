@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-29
+
 ### Added
 
 - **An optional `serde` feature, off by default: `Screen` serializes and
@@ -30,7 +32,7 @@ All notable changes to this project are documented here. The format follows
 - **`Parser::is_idle`**: no escape sequence and no UTF-8 character is open, so a
   parser built from the screen at that point reads the rest of the output as
   this one would. vte keeps its state private, so the parser follows it with a
-  transcription of vte 0.15's state machine.
+  transcription of vte 0.15.0's state machine.
 - **`Screen` implements `PartialEq` and `Eq`**, comparing its bookkeeping as
   well as what it shows, so screens that show the same can compare unequal.
 
@@ -114,6 +116,7 @@ All notable changes to this project are documented here. The format follows
   column, overwriting it, and a wide character that does not fit is left out, as
   tmux's screen_write_cell.
 
-[Unreleased]: https://github.com/kryptic-sh/vt1k/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/kryptic-sh/vt1k/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/kryptic-sh/vt1k/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/kryptic-sh/vt1k/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/kryptic-sh/vt1k/releases/tag/v0.1.0
