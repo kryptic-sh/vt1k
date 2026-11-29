@@ -99,3 +99,35 @@ whose inputs changed, judged from the PR's changed files. Not started.
   that installs `cargo-audit` with `taiki-e/install-action@v2` and runs plain
   `cargo audit`, which fails only on vulnerabilities (unmaintained and yanked
   crates are warnings).
+
+## Screen
+
+- **`Screen::tab` and `Screen::back_tab` panic once the screens' sizes part.**
+  (2026-11-29, reproduced on `main`.) A parser 24x80, `set_reflow(true)`, feed
+  `\x1b[?1049h`, `Parser::set_size(24, 40)`, `set_reflow(false)`, then feed
+  `\x1b[?1049l\x1b[3g\t`: the alternate screen goes without resizing the normal
+  screen (reflow is off by then), the tab stops are 40 (the alternate screen's
+  width) on an 80-column screen, and `tab` panics at `self.tabs[c]`, "the len is
+  40 but the index is 40". `\x1b[?1049l\x1b[3g\x1b[999C\x1b[Z` panics the same
+  way in `back_tab` (index 78). A serialized screen in that state is refused
+  ("the screens are not the same size"), so a host replays instead. A fix would
+  resize the normal screen on the way back whatever reflow is now, or keep the
+  tab stops as wide as the widest screen.
+- **`Parser::ris` builds the new screen at the normal screen's size.**
+  (2026-11-29, reproduced on `main`.) While the alternate screen shows at
+  another size (reflow on, resized while it showed), `ESC c` gives a screen of
+  the normal screen's old size: 24x80 after a resize to 10x40, so the screen no
+  longer matches the terminal the host sized. It would take the alternate
+  screen's size while it shows (the size the host last set).
+- **What a deserialized screen's check lets stand.** (2026-11-29.) Considered
+  and not refused, as the parser leaves them: a wide first half with no second
+  half after it (a screen once one column wide keeps one mid-row, and
+  `Row::clear_wide` then clears the cell after it); a first half whose text
+  combining characters made narrow (the wide flag is only worked out again on
+  U+FE0F). Refusing either would refuse real screens.
+- **`Parser::is_idle`'s check of vte's partial character cannot fail through
+  `Parser`.** (2026-11-29.) vte keeps part of a character at a call's end only
+  when the parser holds back the next character's first byte, so `held_len == 0`
+  already implies it. It is kept so the tracker follows vte whole, not leaning
+  on the parser; only `idle.rs`'s own tests, which drive the tracker without the
+  parser's holding back, can show it wrong.
