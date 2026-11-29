@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-29
+
 ### Added
 
 - **`Screen::normal_screen_scrollback_capacity`**: the most rows of history the
@@ -23,10 +25,10 @@ All notable changes to this project are documented here. The format follows
   a kept one, or new numbers going down), that names a new line past a full
   history and the tallest screen, or whose `dropped` and last line add up to
   more rows than its lines' cells could fill. A forged snapshot could carry a
-  line such as `Some(usize::MAX)`, which a host following the reflow indexes
-  and adds with, and panics. The reflow is checked against the history's
-  capacity, not against the grid as it is now: output and resizes after it
-  change the grid and not the reflow.
+  line such as `Some(usize::MAX)`, which a host following the reflow indexes and
+  adds with, and panics. The reflow is checked against the history's capacity,
+  not against the grid as it is now: output and resizes after it change the grid
+  and not the reflow.
 
 ## [0.2.0] - 2026-11-29
 
@@ -138,7 +140,8 @@ All notable changes to this project are documented here. The format follows
   column, overwriting it, and a wide character that does not fit is left out, as
   tmux's screen_write_cell.
 
-[Unreleased]: https://github.com/kryptic-sh/vt1k/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/kryptic-sh/vt1k/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/kryptic-sh/vt1k/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/kryptic-sh/vt1k/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/kryptic-sh/vt1k/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/kryptic-sh/vt1k/releases/tag/v0.1.0

@@ -18,7 +18,7 @@ path = "src/lib.rs"
 [dependencies]
 libfuzzer-sys = "0.4.13"
 postcard = { version = "1.2.0", default-features = false, features = ["alloc"] }
-vt1k = { version = "0.2.0", path = "..", features = ["serde"] }
+vt1k = { version = "0.2.1", path = "..", features = ["serde"] }
 
 [[bin]]
 name = "parser"
