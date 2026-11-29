@@ -131,6 +131,18 @@ whose inputs changed, judged from the PR's changed files. Not started.
   already implies it. It is kept so the tracker follows vte whole, not leaning
   on the parser; only `idle.rs`'s own tests, which drive the tracker without the
   parser's holding back, can show it wrong.
+- **A deserialized screen's pending reflow is not checked.** (2026-11-29, found
+  by tmxr's snapshot review; reproduced through tmxr.) `Screen::check` validates
+  the grids but not `reflowed`, so a forged snapshot can carry a `Reflow` whose
+  `lines` name rows far past the history; a host that follows the reflow
+  (`take_reflow`) indexes or adds with them and panics. tmxr refuses a loaded
+  screen with a reflow pending. vt1k could refuse one itself, or check each line
+  against the history it maps into.
+- **The normal screen's history capacity cannot be read while the alternate
+  screen shows.** (2026-11-29.) `Screen::scrollback_capacity` reads the grid in
+  view, which is the alternate one, so a host that saves its own copy of the
+  limit cannot check it against a loaded screen until the program leaves the
+  alternate screen. An accessor for the normal grid's capacity would close it.
 - **The fuzz crate's docs warn** (2026-11-29):
   `cargo doc --manifest-path fuzz/Cargo.toml --no-deps` reports `parser` linking
   to the private `check_bounds` and `capture` to the private `check_reads`; CI
