@@ -17,7 +17,8 @@ path = "src/lib.rs"
 
 [dependencies]
 libfuzzer-sys = "0.4.13"
-vt1k = { version = "0.1.0", path = ".." }
+postcard = { version = "1.2.0", default-features = false, features = ["alloc"] }
+vt1k = { version = "0.1.0", path = "..", features = ["serde"] }
 
 [[bin]]
 name = "parser"
@@ -36,6 +37,20 @@ bench = false
 [[bin]]
 name = "capture"
 path = "fuzz_targets/capture.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "snapshot_roundtrip"
+path = "fuzz_targets/snapshot_roundtrip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "snapshot_load"
+path = "fuzz_targets/snapshot_load.rs"
 test = false
 doc = false
 bench = false

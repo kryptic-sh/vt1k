@@ -24,6 +24,8 @@ pub const TARGETS: &[(&str, Target)] = &[
     ("parser", parser),
     ("chunking", chunking),
     ("capture", capture),
+    ("snapshot_roundtrip", snapshot_roundtrip),
+    ("snapshot_load", snapshot_load),
 ];
 
 /// `data` cut into chunks whose lengths follow `pattern` in turn (empty
@@ -554,4 +556,100 @@ pub fn capture(data: &[u8]) {
     let (s, l) = (small.screen(), large.screen());
     assert_eq!(s.contents(), l.contents());
     assert_eq!(s.cursor_position(), l.cursor_position());
+}
+
+/// [`Parser::is_idle`] against vte itself: output fed in a first call and
+/// then a byte at a time, and at every point the parser calls idle a parser
+/// built afresh from its screen ([`Parser::from_screen_with_callbacks`])
+/// put in its place to take the rest; at the end, the same screen and
+/// callbacks, and the same state after what vte still held is shown (as
+/// [`chunking`] shows it), as a parser fed it all in one call. A point
+/// called idle wrongly drops the sequence or character open there, which
+/// the rest of the output then reads differently.
+///
+/// The first idle point's screen goes through serde (postcard) and must
+/// come back equal; the others are cloned, as a snapshot costs ten times a
+/// clone and is taken at nearly every byte. Screens are small (up to 8
+/// rows of 16 columns) for the same reason.
+///
+/// Header: rows, columns, options (bit 1 history, bit 2 no alternate
+/// screen), the first call's length.
+pub fn snapshot_roundtrip(data: &[u8]) {
+    let &[rows, cols, options, first, ref rest @ ..] = data else {
+        return;
+    };
+    let n = |v: u8, max: u8| NonZeroU16::new(u16::from(v % max) + 1).unwrap_or(NonZeroU16::MIN);
+    let (rows, cols) = (n(rows, 8), n(cols, 16));
+    let history = if options & 2 != 0 { 8 } else { 0 };
+    let new = || {
+        let mut p = Parser::new_with_callbacks(rows, cols, history, Log::default());
+        p.screen_mut().set_alternate_allowed(options & 4 == 0);
+        p
+    };
+    let mut whole = new();
+    whole.process(rest);
+
+    let (head, tail) = rest.split_at(usize::from(first).min(rest.len()));
+    let mut p = new();
+    p.process(head);
+    let mut serialized = false;
+    for i in 0..=tail.len() {
+        if i > 0 {
+            p.process(&tail[i - 1..i]);
+        }
+        if !p.is_idle() {
+            continue;
+        }
+        let screen = if serialized {
+            p.screen().clone()
+        } else {
+            serialized = true;
+            let bytes = postcard::to_allocvec(p.screen()).expect("a screen serializes");
+            let screen: Screen = postcard::from_bytes(&bytes)
+                .unwrap_or_else(|e| panic!("its own screen refused: {e}"));
+            assert!(screen == *p.screen(), "the screen changed through serde");
+            screen
+        };
+        let log = core::mem::take(p.callbacks_mut());
+        p = Parser::from_screen_with_callbacks(screen, log);
+    }
+
+    for end in [&b""[..], b"\x18x"] {
+        p.process(end);
+        whole.process(end);
+        assert_eq!(p.callbacks(), whole.callbacks(), "callbacks differ");
+        assert_eq!(p.screen(), whole.screen(), "screens differ");
+    }
+}
+
+/// Any bytes as a snapshot (postcard) are refused or give a screen that
+/// stays inside itself ([`check_bounds`]), serializes to one equal to it,
+/// and stays inside itself after more output (the bytes after the
+/// snapshot's, with resizes it asks for), resizes, and a view scrolled back.
+pub fn snapshot_load(data: &[u8]) {
+    let Ok((screen, rest)) = postcard::take_from_bytes::<Screen>(data) else {
+        return;
+    };
+    check_bounds(&screen, false);
+    let bytes = postcard::to_allocvec(&screen).expect("a screen serializes");
+    let again: Screen = postcard::from_bytes(&bytes)
+        .unwrap_or_else(|e| panic!("a loaded screen refused again: {e}"));
+    assert!(again == screen, "a loaded screen changed through serde");
+
+    let mut p = Parser::from_screen_with_callbacks(screen, Host { one_column: false });
+    p.process(rest);
+    check_bounds(p.screen(), false);
+    p.screen_mut().set_scrollback(usize::MAX);
+    check_bounds(p.screen(), false);
+    let (rows, cols) = p.screen().size();
+    for (rows, cols) in [
+        (rows.get().saturating_add(3), cols.get() / 2),
+        (rows.get() / 2, cols.get().saturating_add(5)),
+    ] {
+        let n = |v: u16| NonZeroU16::new(v.clamp(1, 150)).unwrap_or(NonZeroU16::MIN);
+        p.set_size(n(rows), n(cols));
+        check_bounds(p.screen(), false);
+        p.process(b"\x1b[?1049h\x1b[999Btext\r\n\x1b[?1049l\x1b[999Smore\r\n");
+        check_bounds(p.screen(), false);
+    }
 }
