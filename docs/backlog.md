@@ -92,13 +92,27 @@ whose inputs changed, judged from the PR's changed files. Not started.
 
 ## CI
 
-- **Add a cargo-audit job to CI.** (2026-11-28.) The owner wants every
-  kryptic-sh repo we own to run both cargo-deny and cargo-audit in CI. This one
-  runs cargo-deny (`.github/workflows/ci.yml`) but has no cargo-audit job. lyr's
-  `.github/workflows/ci.yml` is the model: an `audit` job on `ubuntu-latest`
-  that installs `cargo-audit` with `taiki-e/install-action@v2` and runs plain
-  `cargo audit`, which fails only on vulnerabilities (unmaintained and yanked
-  crates are warnings).
+- **The release through the shared actions is unverified until the next tag.**
+  (2026-12-14.) `.github/workflows/ci.yml` now runs `github-release` and
+  `crates-publish` from kryptic-sh/actions; only their dry runs (the
+  `rehearse-release` job on main) have been exercised. Check the next cut's
+  `github-release`, `publish-crates` and `tag-release-status` jobs, and that the
+  crate is on crates.io.
+- **`CARGO_REGISTRY_TOKEN` moves to the `release` environment.** It is an org
+  secret today. The owner sets it as a `release` environment secret on this
+  repository (the environment and its `v*` tag policy are created separately),
+  then the org secret can go. `publish-crates` is the only job that reads it.
+- **No cargo-machete job.** The other repos run one; it was not added here
+  because its verdict on the optional `serde` dependency and the `vt100` and
+  `postcard` dev-dependencies is unchecked. Add `machete` and read what it says.
+- **`fuzz.yml` stays on its own setup steps** (`setup-rust-toolchain` on
+  nightly, `rust-cache`, `install-action`): the migration covered `ci.yml`, and
+  the fuzz runs were left as they were. Moving them onto `rust-setup` is
+  deferred.
+- **The new `audit` job is unrun** (written without running CI): it generates a
+  lockfile with `cargo generate-lockfile` because the repository ignores
+  `Cargo.lock`, so it audits the newest releases the manifest allows, not a
+  committed set.
 
 ## Screen
 
