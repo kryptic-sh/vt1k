@@ -4,8 +4,9 @@ Part of the org's migration (wave 3, in kryptic-sh/actions'
 `docs/plan/06-migration.md`).
 
 - `.github/workflows/ci.yml` uses the shared `rust-setup`, `cargo-deny`,
-  `cargo-audit`, `github-release`, `crates-publish` and `ci-verdict` actions at
-  one exact tag; Dependabot's `github-actions` ecosystem bumps it.
+  `cargo-audit`, `machete`, `github-release`, `crates-publish` and `ci-verdict`
+  actions at one commit, with its version in a comment; Dependabot's
+  `github-actions` ecosystem bumps it.
 - Release: `preflight` (tag against the manifest, a `github-release` dry run),
   `github-release`, `publish-crates` in the `release` environment, all gated on
   every check and on a `v*` ref. `rehearse-release` dry-runs both on main.
