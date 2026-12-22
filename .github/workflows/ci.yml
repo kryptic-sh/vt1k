@@ -39,49 +39,91 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
 
 jobs:
-  fmt:
-    name: cargo fmt --check
+  # Clippy and the tests run on each OS in one job, so a run needs one Windows
+  # and one macOS runner: macOS runners are scarce. This job also holds the
+  # checks no OS changes (fmt, deny, audit, machete). rust-checks carries on
+  # past a failed check and names the failed ones at its end; the steps after
+  # it run whenever its setup succeeded, so one failure does not hide another.
+  # Clippy runs with the default features, then with all of them; rust-checks
+  # tests with all of them.
+  #
+  # audit fails only on real vulnerabilities; unmaintained and yanked
+  # advisories are warnings.
+  linux:
+    name: Linux (fmt, clippy, deny, audit, machete, tests)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: kryptic-sh/actions/rust-setup@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
+      # The repository ignores Cargo.lock, which cargo-audit and `--locked`
+      # read, so one is generated first, from the newest releases the
+      # manifests allow. The runner's own cargo does it.
+      - run: cargo generate-lockfile
+      - id: checks
+        uses: kryptic-sh/actions/rust-checks@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
         with:
-          components: rustfmt
-          cache: 'false'
-      - run: cargo fmt --all -- --check
-
-  clippy:
-    name: cargo clippy
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: kryptic-sh/actions/rust-setup@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
-        with:
-          components: clippy
-      - run: cargo clippy --all-targets --all-features -- -D warnings
+          fmt: 'true'
+          audit: 'true'
+          deny: 'true'
+          machete: 'true'
+          all-features: 'true'
+          clippy-feature-sets: |
+            --all-features
       # Without the serde feature too: its code and tests are cfg'd out.
-      - run: cargo clippy --all-targets -- -D warnings
-
-  test:
-    name: cargo test
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: kryptic-sh/actions/rust-setup@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
-      - run: cargo test --all-features
-      - run: cargo test
+      - name: cargo test (default features)
+        if: ${{ !cancelled() && steps.checks.outputs.setup-ok == 'true' }}
+        run: cargo test --locked
       # vt1k against vt100, ten times as many sessions as a plain test run.
-      - run: cargo test --release --test parity
+      - name: Parity with vt100 (release)
+        if: ${{ !cancelled() && steps.checks.outputs.setup-ok == 'true' }}
         env:
           VT1K_PARITY_CASES: '3000'
+        run: cargo test --release --locked --test parity
+
+  # The `linux` job's clippy runs and tests, on Windows.
+  windows:
+    name: Windows (clippy, tests)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo generate-lockfile
+      - id: checks
+        uses: kryptic-sh/actions/rust-checks@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
+        with:
+          all-features: 'true'
+          clippy-feature-sets: |
+            --all-features
+      - name: cargo test (default features)
+        if: ${{ !cancelled() && steps.checks.outputs.setup-ok == 'true' }}
+        shell: bash
+        run: cargo test --locked
+      - name: Parity with vt100 (release)
+        if: ${{ !cancelled() && steps.checks.outputs.setup-ok == 'true' }}
+        shell: bash
+        env:
+          VT1K_PARITY_CASES: '3000'
+        run: cargo test --release --locked --test parity
+
+  # The `linux` job's clippy runs and tests, on macOS.
+  macos:
+    name: macOS (clippy, tests)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo generate-lockfile
+      - id: checks
+        uses: kryptic-sh/actions/rust-checks@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
+        with:
+          all-features: 'true'
+          clippy-feature-sets: |
+            --all-features
+      - name: cargo test (default features)
+        if: ${{ !cancelled() && steps.checks.outputs.setup-ok == 'true' }}
+        run: cargo test --locked
+      - name: Parity with vt100 (release)
+        if: ${{ !cancelled() && steps.checks.outputs.setup-ok == 'true' }}
+        env:
+          VT1K_PARITY_CASES: '3000'
+        run: cargo test --release --locked --test parity
 
   # The fuzz crate (fuzz/, its own workspace) on stable: formatted, lint
   # clean, and every committed seed and regression input through its target,
@@ -100,35 +142,6 @@ jobs:
           cargo clippy --manifest-path fuzz/Cargo.toml --all-targets -- -D
           warnings
       - run: cargo test --manifest-path fuzz/Cargo.toml
-
-  deny:
-    name: cargo-deny
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: kryptic-sh/actions/cargo-deny@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
-
-  audit:
-    name: cargo-audit
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      # The repository ignores Cargo.lock, which cargo-audit reads, so one is
-      # generated first, from the newest releases the manifests allow.
-      - uses: kryptic-sh/actions/rust-setup@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
-        with:
-          cache: 'false'
-      - run: cargo generate-lockfile
-      # Fails only on real vulnerabilities; unmaintained and yanked advisories
-      # are warnings.
-      - uses: kryptic-sh/actions/cargo-audit@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
-
-  machete:
-    name: cargo-machete (unused deps)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: kryptic-sh/actions/machete@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
 
   # Packaged and built as crates.io would take it, on every push and pull
   # request and on a manual run, so a tag never finds a packaging error first.
@@ -183,8 +196,7 @@ jobs:
   # nothing. crates.io comes after it.
   github-release:
     name: GitHub release
-    needs:
-      [preflight, fmt, clippy, test, fuzz-replay, deny, audit, machete, package]
+    needs: [preflight, linux, windows, macos, fuzz-replay, package]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -199,18 +211,7 @@ jobs:
   publish-crates:
     name: Publish to crates.io
     needs:
-      [
-        preflight,
-        fmt,
-        clippy,
-        test,
-        fuzz-replay,
-        deny,
-        audit,
-        machete,
-        package,
-        github-release,
-      ]
+      [preflight, linux, windows, macos, fuzz-replay, package, github-release]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -265,7 +266,7 @@ jobs:
   rehearse-release:
     name: Rehearse the release (dry run; publishes on v* tags)
     if: github.ref == 'refs/heads/main'
-    needs: [fmt, clippy, test, deny]
+    needs: [linux, windows, macos]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -301,18 +302,7 @@ jobs:
   ci-verdict:
     name: CI verdict
     needs:
-      [
-        preflight,
-        fmt,
-        clippy,
-        test,
-        fuzz-replay,
-        deny,
-        audit,
-        machete,
-        package,
-        rehearse-release,
-      ]
+      [preflight, linux, windows, macos, fuzz-replay, package, rehearse-release]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -329,13 +319,10 @@ jobs:
     needs:
       [
         preflight,
-        fmt,
-        clippy,
-        test,
+        linux,
+        windows,
+        macos,
         fuzz-replay,
-        deny,
-        audit,
-        machete,
         package,
         github-release,
         publish-crates,

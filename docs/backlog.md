@@ -102,17 +102,10 @@ whose inputs changed, judged from the PR's changed files. Not started.
   secret today. The owner sets it as a `release` environment secret on this
   repository (the environment and its `v*` tag policy are created separately),
   then the org secret can go. `publish-crates` is the only job that reads it.
-- **No cargo-machete job.** The other repos run one; it was not added here
-  because its verdict on the optional `serde` dependency and the `vt100` and
-  `postcard` dev-dependencies is unchecked. Add `machete` and read what it says.
 - **`fuzz.yml` stays on its own setup steps** (`setup-rust-toolchain` on
   nightly, `rust-cache`, `install-action`): the migration covered `ci.yml`, and
   the fuzz runs were left as they were. Moving them onto `rust-setup` is
   deferred.
-- **The new `audit` job is unrun** (written without running CI): it generates a
-  lockfile with `cargo generate-lockfile` because the repository ignores
-  `Cargo.lock`, so it audits the newest releases the manifest allows, not a
-  committed set.
 
 ## Screen
 

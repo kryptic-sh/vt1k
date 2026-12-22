@@ -9,13 +9,13 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - **CI and the release run on the shared actions of kryptic-sh/actions**
-  (`rust-setup`, `cargo-deny`, `cargo-audit`, `github-release`,
-  `crates-publish`, `ci-verdict`). The tag-against-version check now runs in a
-  `preflight` job before anything publishes, together with a dry run of the
-  GitHub Release. The release's notes are the changelog's section for the tag,
-  not generated notes. After publishing, the release confirms the version is
-  listed on crates.io. Every push to main rehearses the release in dry run. A
-  `cargo-audit` check is added.
+  (`rust-checks`, `rust-setup`, `github-release`, `crates-publish`,
+  `ci-verdict`). The tag-against-version check now runs in a `preflight` job
+  before anything publishes, together with a dry run of the GitHub Release. The
+  release's notes are the changelog's section for the tag, not generated notes.
+  After publishing, the release confirms the version is listed on crates.io.
+  Every push to main rehearses the release in dry run. A `cargo-audit` check is
+  added.
 
 ## [0.2.2] - 2026-11-29
 
