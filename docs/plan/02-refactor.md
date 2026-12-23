@@ -1,7 +1,7 @@
 # 02: refactor
 
-Status: **planned**, 2026-12-23, asked for by the owner. Slice 1 is approved by
-the owner and in progress on `fix/hyperlink-table`. Nothing else is done.
+Status: **planned**, 2026-12-23, asked for by the owner. Slice 1 is done.
+Nothing else is.
 
 The rules are in [AGENTS.md](../../AGENTS.md). No other code changes until the
 owner says so.
@@ -118,9 +118,8 @@ rename cannot be a plain search and replace:
 rename that passes there can still break it: `reads`, `check_bounds`,
 `check_reads`, `Log`, `Host` and `Lost` use renamed names.
 
-**tmxr** takes `vt1k = "0.2.2"` from crates.io, so nothing breaking reaches it
-until it raises the requirement (slice 1 is the exception; see the release
-order). Then it follows:
+**tmxr** takes `vt1k = "0.2.2"` from crates.io, so nothing breaking, slice 1's
+0.3.0 included, reaches it until it raises the requirement. Then it follows:
 
 | Change                         | In tmxr                                                                                                                                             |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -181,41 +180,21 @@ re-exported, or the serialized bytes. One commit per new module.
 **Fixes and safety nets**
 
 0. **Land `park/alt-screen-fixes`** (`a5779f8`, unreviewed). Finish what
-   [the backlog](../backlog.md) lists for it: gate, mutation checks, review. A
-   trial merge on 2026-12-23 conflicts only in `CHANGELOG.md` and
-   `docs/backlog.md`. The same slice corrects the fuzz crate's words that the
-   fix makes wrong: `parted_sizes` and `PARTED_SIZES_OUTPUT` in
-   `fuzz/src/lib.rs` and `alternate_sizes_apart_reflow_off` in
-   `fuzz/tests/replay.rs` still say the output panics.
-1. **Cap the hyperlink table** at 4096 (approved 2026-12-23).
-   `Screen::set_hyperlink` pushes every distinct link and finds it with a linear
-   `position()`, so output can grow memory without end, and the quadratic search
-   stalls the parser first.
-   - When the table is full, a sweep frees a quarter of it: unused slots first,
-     then the links last used furthest back, zeroing them in their cells. A new
-     link always works, and the oldest lines lose theirs.
-   - Slots are reused, so `clear_hyperlinks` zeroes the cells too.
-   - Zeroing a link in a history row repacks the row (equal runs merged,
-     trailing blanks dropped), or vt1k refuses its own snapshot.
-   - The search goes through a sorted index that is not serialized. The
-     serialized bytes stay.
-   - `Screen::check` also refuses a table longer than the cap, duplicate links,
-     and a cell that names an empty or missing slot.
-   - `Cell::hyperlink_id`'s docs say the id is valid only until the next output.
-   - Proof, each seen to fail first: a link past the cap still works and the
-     oldest cell has lost its link; after `clear_hyperlinks` a new link does not
-     show on an old cell; a screen reloads equal after a sweep and after
-     `clear_hyperlinks`; a parser resumed before a sweep matches an unbroken
-     run; a forged table (too long, a duplicate) and a forged cell (an empty
-     slot, a missing one) are refused.
-   - Must not break: the pen's link stays one the table holds, and the parity
-     test. `Row::insert` inside a linked wide character leaves a blank cell that
-     keeps its link. Clearing it changes `Row::used`, while vt100 still counts
-     the cell. So a parity session ends at `clear_hyperlinks` when such a cell
-     exists, and a vt1k-only test covers the case.
-
-   It goes out with slice 0 in one patch release, after tmxr's change (see the
-   release order below).
+   [the backlog](../backlog.md) lists for it: gate, mutation checks, review.
+   Slice 1 went in first and changes `src/screen.rs` and
+   `src/screen/snapshot.rs` too, so merge it again before judging the conflicts.
+   The same slice corrects the fuzz crate's words that the fix makes wrong:
+   `parted_sizes` and `PARTED_SIZES_OUTPUT` in `fuzz/src/lib.rs` and
+   `alternate_sizes_apart_reflow_off` in `fuzz/tests/replay.rs` still say the
+   output panics.
+1. **Cap the hyperlink table**: done; it goes out in 0.3.0 (see the release
+   order below). `src/screen/hyperlinks.rs` holds the table and documents it.
+   Where it differs from the approved design: a sweep counts the alternate
+   screen's cells only while it shows, as they are gone once it is left; a
+   link's parameters and address are capped too; and the parity test skips
+   `clear_hyperlinks`, rather than ending the session, while any linked cell
+   holds no text, an intact wide character's second half among them, as `CSI @`
+   can split it later.
 
 2. **Safety nets**, a commit each.
    - Pin the serialized bytes. tmxr's golden file holds vt1k's version, so every
@@ -223,8 +202,8 @@ re-exported, or the serialized bytes. One commit per new module.
      hyperlink, held frame, mouse mode or cursor shape. A unit test in
      `screen/snapshot.rs` compares several screens with committed bytes
      (`VT1K_WRITE_GOLDEN=1` writes them). Between them they hold every variant
-     of `Color`, `CursorStyle` and `MouseProtocolMode`, a live and a cleared
-     link and a pending reflow. It is a unit test because no output sets
+     of `Color`, `CursorStyle` and `MouseProtocolMode`, a link and a pending
+     reflow. It is a unit test because no output sets
      `MouseProtocolMode::Press`. Proof: swapping two fields in `Fields`, or two
      variants of `Color`, turns it red. AGENTS.md's line on the bytes names this
      test.
@@ -244,8 +223,8 @@ re-exported, or the serialized bytes. One commit per new module.
      `MouseProtocolEncoding`, `CursorStyle` and `cursor_style`, the mode flags'
      readers (`origin_mode` among them), `set_mode`, `clear_mode`, `mode`.
    - `screen/tabs.rs`: `TAB_WIDTH`, `default_tabs` and the tab methods.
-   - `screen/hyperlinks.rs`: `Hyperlink`, its methods, the cap, the sweep and
-     the index.
+   - `screen/hyperlinks.rs`, which slice 1 made for the caps, the sweep and the
+     index: `Hyperlink` and the public methods join them.
    - `screen/view.rs`: `set_scrollback`, `scrollback`, `scrollback_len`,
      `scrollback_capacity`, `normal_screen_scrollback_capacity`,
      `clear_scrollback`, `contents`, `rows`, `contents_between`, `cell`, the
@@ -318,8 +297,9 @@ Proven by the tests, the bytes test, and `git grep` for the old name.
 
 ## What breaks silently here
 
-- **tmxr's copy mode** keeps bare link numbers (`CopyMode::lines`). Once slice 1
-  reuses slots, a number kept there can open another address, with no error.
+- **tmxr's copy mode** keeps bare link numbers (`CopyMode::lines`). Slice 1
+  reuses slots, so from 0.3.0 a number kept there can open another address, with
+  no error.
 - **The serialized bytes.** A reordered or retyped field still compiles and
   round-trips. Only slice 2's test catches it.
 - **The fuzz inputs.** `fuzz/seeds/snapshot_load/` are serialized screens, and
@@ -351,11 +331,10 @@ they are not expected to differ.
 ## Order against other plans and branches
 
 - **`park/alt-screen-fixes`** changes `src/parser.rs`, `src/screen.rs` and
-  `src/screen/snapshot.rs`, so it lands first (slice 0). If the owner drops it
-  instead, `Screen::tab`'s panic stays in the backlog and the work starts at
-  slice 1.
-- **Plan 01** waits for a tag and touches no file here. The patch release of
-  slices 0 and 1 would also close it.
+  `src/screen/snapshot.rs`, so it lands before any split of them (slice 0). If
+  the owner drops it instead, `Screen::tab`'s panic stays in the backlog.
+- **Plan 01** waits for a tag and touches no file here. The 0.3.0 release would
+  also close it.
 - **The backlog's "Scope PR CI runs"** edits `ci.yml` and `fuzz.yml`: after
   slice 12.
 - **Dependabot's `actions/cache` pull request** edits other lines of `fuzz.yml`:
@@ -363,10 +342,11 @@ they are not expected to differ.
 - **Releases, in order:**
   1. tmxr's copy mode copies the links in with its lines. It keeps bare link
      numbers in `CopyMode::lines`, looked up in `render.rs`, `mouse_hyperlink`
-     and `copy_cursor_hyperlink`. This lands before any vt1k release with slice
-     1: a patch release reaches tmxr through a dependency update.
-  2. A patch release with slices 0 and 1. If tmxr is not ready, slice 0 can be
-     released alone, cut before slice 1 lands.
+     and `copy_cursor_hyperlink`. This lands before tmxr takes 0.3.0, which it
+     does by raising its requirement.
+  2. 0.3.0, with slices 0 and 1: slice 1 changes what `Cell::hyperlink_id`
+     promises. Slice 1 is in first, so slice 0 cannot be released alone from
+     `main`.
   3. The breaking slices (11 and 15) together, as one minor release after
      slice 15. Tell tmxr before it, with the table above.
 

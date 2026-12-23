@@ -421,6 +421,23 @@ fn kept_narrow(screen: &vt1k::Screen) -> bool {
         })
 }
 
+/// Whether a cell with no text holds a link: a wide character's second
+/// half, or what `CSI @` inside one leaves of it, a blank cell. vt1k takes a
+/// cleared link's number from its cells, where vt100 leaves it, so such a
+/// blank cell, there now or split off later, would count as written in vt100
+/// only: links are not cleared while there is one. Every cell is on these
+/// lines, the alternate screen never being shown here.
+fn linked_without_text(screen: &vt1k::Screen) -> bool {
+    let lines = screen.scrollback_len() + usize::from(screen.size().0.get());
+    (0..lines)
+        .filter_map(|line| screen.line_cells(line))
+        .any(|cells| {
+            cells
+                .iter()
+                .any(|c| !c.has_contents() && c.hyperlink_id().is_some())
+        })
+}
+
 fn size(n: u64) -> NonZeroU16 {
     NonZeroU16::new(n as u16).unwrap_or(NonZeroU16::MIN)
 }
@@ -468,9 +485,11 @@ fn run(seed: u64) {
                 old.screen_mut().clear_scrollback();
             }
             4 => {
-                let _ = writeln!(steps, "clear_hyperlinks");
-                new.screen_mut().clear_hyperlinks();
-                old.screen_mut().clear_hyperlinks();
+                if !linked_without_text(new.screen()) {
+                    let _ = writeln!(steps, "clear_hyperlinks");
+                    new.screen_mut().clear_hyperlinks();
+                    old.screen_mut().clear_hyperlinks();
+                }
             }
             _ => {
                 let bytes = chunk(&mut rng);

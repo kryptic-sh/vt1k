@@ -27,7 +27,9 @@ impl<'a> RowContents<'a> {
     }
 
     /// The row's cells; a row of history holds only those up to its last
-    /// written one.
+    /// written one. A number [`Cell::hyperlink_id`] gives here may be another
+    /// link's by the time a screen can be asked
+    /// ([`Callbacks::on_scroll`](crate::Callbacks::on_scroll)).
     #[must_use]
     pub fn cells(&self) -> Cow<'a, [Cell]> {
         match self.0 {

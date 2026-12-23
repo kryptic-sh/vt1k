@@ -159,6 +159,25 @@ impl PackedRow {
         Row::from_cells(out, self.wrapped())
     }
 
+    /// The link number of each run of cells, in order.
+    pub fn links(&self) -> impl Iterator<Item = u16> + '_ {
+        let runs_at = HEADER_BYTES + self.cells();
+        let (runs, _) = self.0[runs_at..runs_at + self.runs() * RUN_BYTES].as_chunks::<RUN_BYTES>();
+        runs.iter().map(|r| u16::from_le_bytes([r[2], r[3]]))
+    }
+
+    /// Every cell's link number replaced by `to` of it, which gives 0 for 0.
+    /// A row this changes is packed again, so it stays as packing gives it:
+    /// runs now alike merged, and cells now blank at the end dropped.
+    pub fn remap_links(&mut self, to: impl Fn(u16) -> u16) {
+        if self.links().all(|id| to(id) == id) {
+            return;
+        }
+        let mut row = self.unpack();
+        row.remap_links(to);
+        *self = Self::pack(&row);
+    }
+
     /// The row's text goes on into the next row.
     pub fn wrapped(&self) -> bool {
         self.0[0] & WRAPPED != 0

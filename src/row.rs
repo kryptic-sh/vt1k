@@ -97,6 +97,14 @@ impl Row {
         self.cells.get(usize::from(col))
     }
 
+    /// Every cell's link number replaced by `to` of it, which gives 0 for 0,
+    /// so the cells past the row's end stay blank.
+    pub fn remap_links(&mut self, to: impl Fn(u16) -> u16) {
+        for cell in &mut self.cells {
+            cell.set_link(to(cell.link()));
+        }
+    }
+
     pub fn get_mut(&mut self, col: u16) -> Option<&mut Cell> {
         let cell = self.cells.get_mut(usize::from(col))?;
         self.end = self.end.max(usize::from(col) + 1);

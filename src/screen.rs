@@ -6,8 +6,11 @@ use crate::attrs::Attrs;
 use crate::grid::{Grid, Pos, Reflow, Size};
 use crate::{Cell, Color};
 
+mod hyperlinks;
 #[cfg(feature = "serde")]
 mod snapshot;
+
+use hyperlinks::{HYPERLINK_MAX_BYTES, Links};
 
 /// The xterm mouse reporting a program asked for.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
@@ -150,9 +153,11 @@ pub const MODES: u16 = MODE_APPLICATION_KEYPAD
 /// shown whose cursor, scroll region or origin mode is not a new one's),
 /// whose cells hold what the screen never writes (text too long or not
 /// UTF-8, wide flags set as it never sets them, a second half with no
-/// first, attributes and modes no program sets), whose screens do not
-/// agree (sizes, tab stops, the pen's hyperlink, a last character for REP
-/// that takes no columns), or whose pending reflow
+/// first, attributes and modes no program sets, the number of a hyperlink
+/// it does not hold), holding a hyperlink twice or more than it has room
+/// for, whose screens do not agree (sizes, tab stops, the pen's
+/// hyperlink, a last character for REP that takes no columns), or whose
+/// pending reflow
 /// ([`Screen::take_reflow`]) no reflow gives (lines out of order, or past
 /// what a full history and the tallest screen hold). It does not check
 /// everything: a wide first half with no second half after it, for one, is
@@ -174,9 +179,8 @@ pub struct Screen {
     /// The OSC 8 hyperlink text is written under, as a cell keeps it (an
     /// index into `hyperlinks` plus one; 0 for none).
     pub(crate) link: u16,
-    /// Each link by its number; one cleared stays as `None`, so a cell
-    /// still holding its number links to nothing rather than a later link.
-    hyperlinks: Vec<Option<Hyperlink>>,
+    /// The links cells name by number.
+    hyperlinks: Links,
     /// Rewrap the normal screen to a new width ([`Screen::set_reflow`]).
     reflow: bool,
     /// What the last reflow did, until [`Screen::take_reflow`] takes it.
@@ -198,6 +202,14 @@ pub struct Screen {
     alternate_allowed: bool,
 }
 
+/// `bytes` as a link keeps them: U+FFFD for what is not UTF-8, three bytes
+/// for one, with no room left over from growing to take them.
+fn link_text(bytes: &[u8]) -> String {
+    let mut text = String::from_utf8_lossy(bytes).into_owned();
+    text.shrink_to_fit();
+    text
+}
+
 /// The columns between the default tab stops.
 const TAB_WIDTH: u16 = 8;
 
@@ -216,7 +228,7 @@ impl Screen {
             attrs: Attrs::new(),
             saved_attrs: Attrs::new(),
             link: 0,
-            hyperlinks: Vec::new(),
+            hyperlinks: Links::default(),
             reflow: false,
             reflowed: None,
             modes: 0,
@@ -515,43 +527,39 @@ impl Screen {
                 .is_some_and(crate::row::Row::wrapped)
     }
 
-    /// The hyperlink a cell's [`Cell::hyperlink_id`] names.
+    /// The hyperlink a cell's [`Cell::hyperlink_id`] names, on this screen
+    /// as it is now. A screen holds a bounded number of links: past it,
+    /// those used longest ago are forgotten, their cells left linking to
+    /// nothing.
     #[must_use]
     pub fn hyperlink(&self, id: core::num::NonZeroU16) -> Option<&Hyperlink> {
-        self.hyperlinks.get(usize::from(id.get()) - 1)?.as_ref()
+        self.hyperlinks.get(id.get())
     }
 
-    /// Forget every hyperlink: cells keep their ids, which then name none,
-    /// and text written from here on is under none.
+    /// Forget every hyperlink: no cell, of either screen or the history,
+    /// links to one any more, and text written from here on is under none.
     pub fn clear_hyperlinks(&mut self) {
-        self.hyperlinks.fill(None);
+        self.remap_links(|_| 0);
+        self.hyperlinks = Links::default();
         self.link = 0;
     }
 
     /// Write text from here on under the OSC 8 link with `params` and
-    /// `uri`, none for an empty `uri`.
+    /// `uri`, none for an empty `uri` or a link too long to keep.
     pub(crate) fn set_hyperlink(&mut self, params: &[u8], uri: &[u8]) {
-        if uri.is_empty() {
+        if uri.is_empty() || params.len() + uri.len() > HYPERLINK_MAX_BYTES {
             self.link = 0;
             return;
         }
         let id = params
             .split(|&b| b == b':')
             .find_map(|p| p.strip_prefix(b"id="))
-            .map(|id| String::from_utf8_lossy(id).into_owned());
+            .map(link_text);
         let link = Hyperlink {
-            uri: String::from_utf8_lossy(uri).into_owned(),
+            uri: link_text(uri),
             id,
         };
-        let index = self
-            .hyperlinks
-            .iter()
-            .position(|h| h.as_ref() == Some(&link))
-            .unwrap_or_else(|| {
-                self.hyperlinks.push(Some(link));
-                self.hyperlinks.len() - 1
-            });
-        self.link = u16::try_from(index + 1).unwrap_or(0);
+        self.link = self.link_number(link);
     }
 
     /// Row `row` of the view goes on into the next.

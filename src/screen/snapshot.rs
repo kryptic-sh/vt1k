@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 
 use unicode_width::UnicodeWidthChar as _;
 
-use super::{CursorStyle, Hyperlink, MODE_ALTERNATE_SCREEN, MODES, MouseProtocolMode, Screen};
+use super::{CursorStyle, Links, MODE_ALTERNATE_SCREEN, MODES, MouseProtocolMode, Screen};
 use crate::attrs::Attrs;
 use crate::grid::{Grid, Reflow};
 
@@ -18,7 +18,7 @@ struct Fields {
     attrs: Attrs,
     saved_attrs: Attrs,
     link: u16,
-    hyperlinks: Vec<Option<Hyperlink>>,
+    hyperlinks: Links,
     reflow: bool,
     reflowed: Option<Reflow>,
     modes: u16,
@@ -58,8 +58,9 @@ impl Screen {
     /// below the history's capacity plus `u16::MAX`, the tallest screen
     /// ([`Reflow::MOST`]), which still lets one past the lines the screen
     /// holds reach it), a tab stop flag a column, the pen's hyperlink one
-    /// it holds, attributes and modes the program can set, and a last
-    /// character (for REP) that takes columns.
+    /// it holds, the links as [`Screen::check_links`] wants them, attributes
+    /// and modes the program can set, and a last character (for REP) that
+    /// takes columns.
     ///
     /// Screens the parser can leave are refused all the same, and make a
     /// host replay instead: the two screens' sizes apart with reflow off,
@@ -88,14 +89,10 @@ impl Screen {
         if self.tabs.len() != usize::from(self.alternate_grid.size().cols()) {
             return Err("the tab stops are not as many as the columns");
         }
-        if self.link != 0
-            && self
-                .hyperlinks
-                .get(usize::from(self.link) - 1)
-                .is_none_or(Option::is_none)
-        {
+        if self.link != 0 && self.hyperlinks.get(self.link).is_none() {
             return Err("the pen's hyperlink is not one the screen holds");
         }
+        self.check_links()?;
         for attrs in [self.attrs, self.saved_attrs, self.alternate_saved_attrs] {
             attrs.check()?;
         }

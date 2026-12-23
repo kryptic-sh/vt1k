@@ -370,6 +370,16 @@ fn has_full_reset(output: &[u8]) -> bool {
     false
 }
 
+/// The most links a screen holds: vt1k's own, which is private.
+const HYPERLINKS_CAPACITY: usize = 4096;
+
+/// Whether the output could hold more links than a screen does: each takes
+/// an OSC, so a `]`. Past that, which links a screen forgets goes by the
+/// rows its history holds, and rows already lost keep their numbers.
+fn may_forget_links(output: &[u8]) -> bool {
+    output.iter().filter(|&&b| b == b']').count() > HYPERLINKS_CAPACITY
+}
+
 /// A row's text as [`Screen::rows`] promises it, from its cells: `width`
 /// columns from `start`, blanks between text kept and trailing ones not,
 /// a wide character's second half left out.
@@ -499,8 +509,8 @@ fn check_reads(screen: &Screen, picks: [u16; 4]) {
 /// view scrolled back; and the rows lost to the history's end
 /// ([`vt1k::capture`]), followed by the history, are the same rows
 /// whatever the history keeps (two parsers keeping different amounts,
-/// unless a full reset drops a history silently; read on the normal
-/// screen).
+/// unless a full reset drops a history silently or links may be forgotten;
+/// read on the normal screen).
 ///
 /// Header: rows, columns, two history sizes, four range bytes, a view
 /// offset.
@@ -547,7 +557,7 @@ pub fn capture(data: &[u8]) {
         lost.chain(history).collect::<Vec<_>>()
     };
     // The alternate screen hides the normal screen's history.
-    if !has_full_reset(rest) && !small.screen().alternate_screen() {
+    if !has_full_reset(rest) && !may_forget_links(rest) && !small.screen().alternate_screen() {
         assert_eq!(
             lines(&small),
             lines(&large),

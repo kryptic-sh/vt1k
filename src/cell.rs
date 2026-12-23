@@ -174,6 +174,10 @@ impl Cell {
 
     /// The OSC 8 hyperlink it was written under, if any, as an id for
     /// [`Screen::hyperlink`](crate::Screen::hyperlink).
+    ///
+    /// The id is good only until the screen's next output: a screen holds a
+    /// bounded number of links, and gives the ids of those it forgets to new
+    /// ones. Keep the [`Hyperlink`](crate::Hyperlink), not the id.
     #[must_use]
     pub const fn hyperlink_id(&self) -> Option<core::num::NonZeroU16> {
         core::num::NonZeroU16::new(self.link)

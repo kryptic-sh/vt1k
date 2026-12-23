@@ -168,26 +168,8 @@ whose inputs changed, judged from the PR's changed files. Not started.
   `cargo doc --manifest-path fuzz/Cargo.toml --no-deps` reports `parser` linking
   to the private `check_bounds` and `capture` to the private `check_reads`; CI
   does not build those docs.
-- **A program can grow the hyperlink table without end.** (2026-12-23, read in
-  `Screen::set_hyperlink`, not reproduced or measured.) Each distinct OSC 8 link
-  is pushed onto `Screen::hyperlinks` and found again with a linear
-  `position()`. A link takes under ten bytes of output and costs a slot of two
-  strings and a copy of its address, so memory grows several times faster than
-  the output, and the search is quadratic, so the parser stalls first. Past
-  `u16::MAX` links the text is written unlinked, but each new link is still
-  pushed. Stopping the pushes there would not be enough: the search would still
-  run over that many for every link. The fix (approved 2026-12-23): a cap of
-  4096; when full, a sweep frees a quarter of the table, unused slots first,
-  then the links last used furthest back, zeroing them in their cells; slots are
-  reused, so `clear_hyperlinks` zeroes the cells too; a sorted index, not
-  serialized, for the search; the serialized bytes stay. Reuse must also be safe
-  on load: `Screen::check` refuses a longer table, duplicate links and a cell
-  that names an empty or missing slot; zeroing a link in a history row repacks
-  it (equal runs merged, trailing blanks dropped), or vt1k refuses its own
-  snapshot. tmxr's copy mode keeps bare link numbers (`CopyMode::lines`, looked
-  up in `render.rs`, `mouse_hyperlink` and `copy_cursor_hyperlink`), so it must
-  copy the links in before any vt1k release with this. vte's `no_std` build cuts
-  one OSC at its `MAX_OSC_RAW`; a build that turns on vte's `std` has no such
-  cut. `clear_hyperlinks` leaves the entries as `None`. vt100's code is the
-  same. In progress on `fix/hyperlink-table` as slice 1 of
-  [plan 02](plan/02-refactor.md).
+- **Time a sweep over a long history before the 0.3.0 release.** A full
+  hyperlink table is swept once every quarter of it in new links
+  (`Screen::sweep_links`), and each sweep reads the runs of every history row,
+  so output that is all new links costs in proportion to the history's length.
+  Not measured.

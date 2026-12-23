@@ -60,6 +60,11 @@ pub trait Callbacks {
     /// screen that keeps none (the alternate screen's when
     /// `alternate_screen`). Not called by [`Screen::set_size`](crate::Screen::set_size),
     /// [`Screen::clear_scrollback`](crate::Screen::clear_scrollback) or a reflow.
+    ///
+    /// Its cells' [`Cell::hyperlink_id`](crate::Cell::hyperlink_id)s cannot
+    /// be looked up reliably: no screen comes with the row, and a number may
+    /// be another link's before [`Parser::process`](crate::Parser::process)
+    /// returns.
     fn on_scroll(&mut self, _contents: crate::capture::RowContents<'_>, _alternate_screen: bool) {}
 }
 

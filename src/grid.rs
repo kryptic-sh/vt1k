@@ -170,12 +170,36 @@ impl Grid {
     }
 
     /// The rows a scrolled-back view shows made again, after the grid was
-    /// deserialized without them.
-    #[cfg(feature = "serde")]
+    /// deserialized without them, or its cells' links changed.
     pub fn restore_view(&mut self) {
         let size = self.size;
         if let Some(history) = &mut self.history {
             Self::refresh_view(history, size);
+        }
+    }
+
+    /// The cells' link numbers, 0 for none, in the order the lines were
+    /// written: the history's, oldest first (one for each run of cells drawn
+    /// alike), then each of the screen's cells.
+    pub fn links(&self) -> impl Iterator<Item = u16> + '_ {
+        self.history
+            .iter()
+            .flat_map(|h| &h.rows)
+            .flat_map(PackedRow::links)
+            .chain(self.rows.iter().flat_map(Row::as_slice).map(Cell::link))
+    }
+
+    /// Every cell's link number, of the history and the screen, replaced by
+    /// `to` of it, which gives 0 for 0. A scrolled-back view keeps the old
+    /// ones until [`Grid::restore_view`].
+    pub fn remap_links(&mut self, to: impl Fn(u16) -> u16) {
+        if let Some(history) = &mut self.history {
+            for row in &mut history.rows {
+                row.remap_links(&to);
+            }
+        }
+        for row in &mut self.rows {
+            row.remap_links(&to);
         }
     }
 

@@ -6,6 +6,34 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Breaking
+
+- **A hyperlink's number (`Cell::hyperlink_id`) is good only until the screen's
+  next output.** A screen holds at most 4096 links and gives the numbers of
+  those it forgets to new ones, so a number kept across output may name another
+  link now. Resolve it with `Screen::hyperlink` at once and keep the
+  `Hyperlink`. Rows given to `Callbacks::on_scroll` cannot follow that: no
+  `Screen` comes with them, and a number may be reused before `Parser::process`
+  returns, so their links cannot be looked up reliably.
+- **`Screen::clear_hyperlinks` takes the number from every cell**, of both
+  screens and the history: `Cell::hyperlink_id` gives `None` there, where it
+  gave a number naming no link.
+- **Deserializing a `Screen` (the `serde` feature) refuses a cell naming a
+  hyperlink it does not hold, a link held twice, and more than 4096 links.**
+  0.2.2 wrote the first after `clear_hyperlinks` and the last after many links,
+  so it has screens this refuses: keep a serialized screen's version beside it,
+  as `VERSION` says. The serialized form is unchanged.
+
+### Fixed
+
+- **A program printing many distinct OSC 8 links no longer grows the screen
+  without bound or stalls the parser.** Every link was kept for good and found
+  by a linear search. When a screen's 4096 are taken, a quarter of them are
+  freed: those no cell uses, then those used longest ago, whose cells are links
+  no longer. A link whose text is not UTF-8 no longer keeps spare room. One
+  whose parameters and address pass 2048 bytes is not kept and its text is not
+  linked, which takes a build with vte's `std` feature to happen.
+
 ### Changed
 
 - **CI and the release run on the shared actions of kryptic-sh/actions**
