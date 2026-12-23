@@ -180,21 +180,15 @@ re-exported, or the serialized bytes. One commit per new module.
 **Fixes and safety nets**
 
 0. **Land `park/alt-screen-fixes`** (`a5779f8`, unreviewed). Finish what
-   [the backlog](../backlog.md) lists for it: gate, mutation checks, review.
-   Slice 1 went in first and changes `src/screen.rs` and
-   `src/screen/snapshot.rs` too, so merge it again before judging the conflicts.
+   [its backlog item](../backlog/alternate-screen-resize.md) lists: gate,
+   mutation checks, review. Slice 1 went in first and changes `src/screen.rs`
+   and `src/screen/snapshot.rs` too, so rebase it before judging the conflicts.
    The same slice corrects the fuzz crate's words that the fix makes wrong:
    `parted_sizes` and `PARTED_SIZES_OUTPUT` in `fuzz/src/lib.rs` and
    `alternate_sizes_apart_reflow_off` in `fuzz/tests/replay.rs` still say the
    output panics.
 1. **Cap the hyperlink table**: done; it goes out in 0.3.0 (see the release
    order below). `src/screen/hyperlinks.rs` holds the table and documents it.
-   Where it differs from the approved design: a sweep counts the alternate
-   screen's cells only while it shows, as they are gone once it is left; a
-   link's parameters and address are capped too; and the parity test skips
-   `clear_hyperlinks`, rather than ending the session, while any linked cell
-   holds no text, an intact wide character's second half among them, as `CSI @`
-   can split it later.
 
 2. **Safety nets**, a commit each.
    - Pin the serialized bytes. tmxr's golden file holds vt1k's version, so every
@@ -283,7 +277,9 @@ Proven by the tests, the bytes test, and `git grep` for the old name.
 
 13. `fuzz/Cargo.toml`'s lints and what they find, the missing docs,
     `#![warn(missing_docs)]`, and `Debug` for `RowContents` (by then `LostRow`)
-    and, by hand, for `Parser`.
+    and, by hand, for `Parser`. The fuzz crate's doc links to private items go
+    too: `parser` to `check_bounds` and `capture` to `check_reads`, which
+    `cargo doc --manifest-path fuzz/Cargo.toml --no-deps` warns of.
 14. `AlternateSwitch`. Private.
 15. `HyperlinkId`. Breaking. No byte moves:
     - `Fields` is serde's remote derive, so `Fields::link` takes
@@ -316,8 +312,9 @@ Proven by the tests, the bytes test, and `git grep` for the old name.
 - **Doc links.** CI runs no `cargo doc` until slice 2. Links in `README.md` and
   in the fuzz crate stay unchecked after it.
 - **Docs that name files or symbols:** AGENTS.md's project section,
-  `docs/backlog.md` (`cell.rs`, `idle.rs`, `Grid::reflow`, `Parser::process`),
-  the module docs in `lib.rs`, and "above" and "below" in moved comments.
+  `docs/design.md` and the items in `docs/backlog/` (`cell.rs`, `idle.rs`,
+  `Grid::reflow`, `Parser::process`), the module docs in `lib.rs`, and "above"
+  and "below" in moved comments.
 - No `include_str!`, `include_bytes!`, `#[path]`, `module_path!` or `file!` is
   in the tree today. Slice 2 adds `include_bytes!`, relative to its file.
 
@@ -332,11 +329,12 @@ they are not expected to differ.
 
 - **`park/alt-screen-fixes`** changes `src/parser.rs`, `src/screen.rs` and
   `src/screen/snapshot.rs`, so it lands before any split of them (slice 0). If
-  the owner drops it instead, `Screen::tab`'s panic stays in the backlog.
-- **Plan 01** waits for a tag and touches no file here. The 0.3.0 release would
-  also close it.
-- **The backlog's "Scope PR CI runs"** edits `ci.yml` and `fuzz.yml`: after
-  slice 12.
+  the owner drops it instead, `Screen::tab`'s panic
+  [stays in the backlog](../backlog/alternate-screen-resize.md).
+- The next tag, 0.3.0 by the release order below, is also the first to
+  [verify the shared release actions](../backlog/release-verification.md).
+- **[Scoping PR CI runs](../backlog/scope-pr-ci-jobs.md)** edits `ci.yml` and
+  `fuzz.yml`: after slice 12.
 - **Dependabot's `actions/cache` pull request** edits other lines of `fuzz.yml`:
   either order.
 - **Releases, in order:**
@@ -344,9 +342,10 @@ they are not expected to differ.
      numbers in `CopyMode::lines`, looked up in `render.rs`, `mouse_hyperlink`
      and `copy_cursor_hyperlink`. This lands before tmxr takes 0.3.0, which it
      does by raising its requirement.
-  2. 0.3.0, with slices 0 and 1: slice 1 changes what `Cell::hyperlink_id`
-     promises. Slice 1 is in first, so slice 0 cannot be released alone from
-     `main`.
+  2. 0.3.0, with slices 0 and 1, once
+     [the hyperlink sweep is timed](../backlog/hyperlink-sweep-time.md): slice 1
+     changes what `Cell::hyperlink_id` promises. Slice 1 is in first, so slice 0
+     cannot be released alone from `main`.
   3. The breaking slices (11 and 15) together, as one minor release after
      slice 15. Tell tmxr before it, with the table above.
 

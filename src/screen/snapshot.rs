@@ -68,8 +68,9 @@ impl Screen {
     /// resize leads to, whether it still shows or has gone. `alternate_off`
     /// resizes the normal screen only with reflow on, so once the alternate
     /// screen goes the tab stops are not as many as the normal screen's
-    /// columns, and a tab or back tab panics (docs/backlog.md). Loading the
-    /// state before that would let more output reach the panic.
+    /// columns, and a tab or back tab panics
+    /// (docs/backlog/alternate-screen-resize.md). Loading the state before
+    /// that would let more output reach the panic.
     fn check(&self) -> Result<(), &'static str> {
         self.grid.check()?;
         self.alternate_grid.check()?;

@@ -129,10 +129,11 @@ impl Callbacks for Log {
 /// The screen stays inside itself: the cursor on it (its column at most
 /// the width, where a character just went into the last), every cell of
 /// it there and none past it, each wide character's second half beside it
-/// (with `halves`; see docs/backlog.md for where a wide character loses
-/// its second half: in the last column, and once the screen was one
-/// column wide), the view no further back than the history, which is no longer
-/// than it may be, and the tab stops and scroll region on the screen.
+/// (with `halves`; see docs/backlog/wide-character-halves.md for where a
+/// wide character loses its second half: in the last column, and once the
+/// screen was one column wide), the view no further back than the history,
+/// which is no longer than it may be, and the tab stops and scroll region on
+/// the screen.
 fn check_bounds(screen: &Screen, halves: bool) {
     let (rows, cols) = screen.size();
     let (rows, cols) = (rows.get(), cols.get());
@@ -230,7 +231,7 @@ pub fn parser(data: &[u8]) {
     let pattern = [p0, p1, p2, p3];
     let sizes = [size(r1, c1), size(r2, c2)];
     // A wide character in one column has no second half, and keeps none
-    // when the screen widens (docs/backlog.md).
+    // when the screen widens (docs/backlog/wide-character-halves.md).
     let halves = |p: &Parser<Host>| !p.callbacks().one_column;
     for (i, piece) in chunks(rest, &pattern).into_iter().enumerate() {
         p.process(piece);
@@ -688,9 +689,9 @@ pub const PARTED_ALTERNATE_COLS: u16 = 8;
 /// until the alternate screen goes. Unless `reflow` stays on, it is then
 /// turned off, and leaving the alternate screen keeps the sizes apart: such
 /// a screen is refused, as [`PARTED_SIZES_OUTPUT`] after it would panic
-/// (vt1k's docs/backlog.md). The `snapshot_load` regression input
-/// `alternate-sizes-apart-reflow-off` is the screen with `reflow` off,
-/// serialized, and that output.
+/// (vt1k's docs/backlog/alternate-screen-resize.md). The `snapshot_load`
+/// regression input `alternate-sizes-apart-reflow-off` is the screen with
+/// `reflow` off, serialized, and that output.
 #[must_use]
 pub fn parted_sizes(reflow: bool) -> Screen {
     let n = |v| NonZeroU16::new(v).unwrap_or(NonZeroU16::MIN);
