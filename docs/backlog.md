@@ -70,6 +70,34 @@ What is not done yet, and why.
   `Cargo.lock` is not committed (the repository ignores lockfiles), so its CI
   job runs without `--locked`, unlike tmxr's.
 
+## Write a refactor plan: file sizes, seams and names (asked by the owner, 2026-12-23)
+
+`AGENTS.md` now carries the org-wide rules on file size, seams, splitting and
+naming. Write the plan that brings this repo in line with them, as
+`docs/plan/02-file-splits.md`, listed in `docs/plan/00-index.md`. No split
+starts before the plan is reviewed.
+
+No file is past the limits (1,500 production or 3,000 test lines) at `bb871a2`,
+so the plan may turn out to be a short list, or to find nothing to do. The
+largest are `fuzz/src/lib.rs` (834), `src/parser.rs` (811), `src/screen.rs`
+(782) production lines.
+
+The plan needs:
+
+- **Seams.** Read each file whole and list its responsibilities; name each new
+  module for what it owns. The line counts say where to look, not where to cut.
+- **Long functions** that need cutting at their steps, whatever their file's
+  size (not measured yet).
+- **Names** that break the naming rules, listed from a read of the environment
+  variables, constants, tests and modules (not checked yet). Existing names that
+  break the rules are renamed too, each in a commit of its own.
+- **Order:** one slice per file, set against the other open plans and branches
+  that touch the same files. The parked branch `park/alt-screen-fixes` (entry
+  under Screen below) changes `src/parser.rs`, `src/screen.rs`,
+  `src/screen/snapshot.rs`, `tests/tabs.rs` and `tests/tmux_modes.rs`: the plan
+  says whether it lands before any split of those, or how the split is rerun
+  after it.
+
 ## Scope PR CI runs to the jobs a change needs (asked by the owner, 2026-11-28)
 
 A pull request runs every CI job, whatever files it touches. Run only the jobs
