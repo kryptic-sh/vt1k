@@ -22,14 +22,13 @@ env:
   LONG_SECONDS: 1200
 
 # Pushes to a branch share one group, so a newer push replaces a smoke run
-# still going. The nightly run and a workflow_dispatch keep their own group
-# per ref and sha, so a push never cancels them.
+# still going. A nightly run and a workflow_dispatch each get a group of their
+# own (the run id), so nothing cancels them.
 concurrency:
   group: >-
     ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' &&
     github.event.pull_request.number || (github.event_name == 'push' &&
-    github.ref_type == 'branch' && github.ref) || format('{0}-{1}',
-    github.ref, github.sha) }}
+    github.ref_type == 'branch' && github.ref) || github.run_id }}
   cancel-in-progress: >-
     ${{ github.event_name == 'pull_request' || (github.event_name == 'push' &&
     github.ref_type == 'branch') }}
