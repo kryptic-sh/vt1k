@@ -49,7 +49,16 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub use callbacks::Callbacks;
 pub use cell::Cell;
-pub use color::{Color, UnderlineStyle};
+pub use color::{
+    Color,
+    UnderlineStyle,
+};
 pub use grid::Reflow;
 pub use parser::Parser;
-pub use screen::{CursorStyle, Hyperlink, MouseProtocolEncoding, MouseProtocolMode, Screen};
+pub use screen::{
+    CursorStyle,
+    Hyperlink,
+    MouseProtocolEncoding,
+    MouseProtocolMode,
+    Screen,
+};

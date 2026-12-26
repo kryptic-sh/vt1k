@@ -4,9 +4,19 @@ use alloc::vec::Vec;
 
 use unicode_width::UnicodeWidthChar as _;
 
-use super::{CursorStyle, Links, MODE_ALTERNATE_SCREEN, MODES, MouseProtocolMode, Screen};
+use super::{
+    CursorStyle,
+    Links,
+    MODE_ALTERNATE_SCREEN,
+    MODES,
+    MouseProtocolMode,
+    Screen,
+};
 use crate::attrs::Attrs;
-use crate::grid::{Grid, Reflow};
+use crate::grid::{
+    Grid,
+    Reflow,
+};
 
 /// [`Screen`]'s fields as they are serialized, in order; serde's remote
 /// derive builds a `Screen` from them, so the two lists cannot drift.
@@ -122,7 +132,11 @@ impl Screen {
 mod tests {
     use core::num::NonZeroU16;
 
-    use super::{MODE_ALTERNATE_SCREEN, Reflow, Screen};
+    use super::{
+        MODE_ALTERNATE_SCREEN,
+        Reflow,
+        Screen,
+    };
     use crate::Parser;
     use crate::grid::Size;
 

@@ -1,6 +1,9 @@
 //! A cell of the screen.
 
-use unicode_width::{UnicodeWidthChar as _, UnicodeWidthStr as _};
+use unicode_width::{
+    UnicodeWidthChar as _,
+    UnicodeWidthStr as _,
+};
 
 use crate::Color;
 use crate::attrs::Attrs;
@@ -362,7 +365,11 @@ mod tests {
 
     use super::Cell;
     #[cfg(feature = "serde")]
-    use super::{CellData, IS_WIDE, IS_WIDE_CONTINUATION};
+    use super::{
+        CellData,
+        IS_WIDE,
+        IS_WIDE_CONTINUATION,
+    };
     use crate::attrs::Attrs;
 
     /// Equal cells print the same, whatever was in them before.

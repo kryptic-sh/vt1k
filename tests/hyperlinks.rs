@@ -3,7 +3,11 @@
 
 use core::num::NonZeroU16;
 
-use vt1k::{Cell, Parser, Screen};
+use vt1k::{
+    Cell,
+    Parser,
+    Screen,
+};
 
 /// The most links a screen holds: vt1k's own, which is private.
 const CAPACITY: u16 = 4096;
@@ -157,9 +161,17 @@ fn link_text_keeps_no_spare_room() {
 
 #[cfg(feature = "serde")]
 mod serde_form {
-    use vt1k::{Hyperlink, Parser, Screen};
+    use vt1k::{
+        Hyperlink,
+        Parser,
+        Screen,
+    };
 
-    use super::{CAPACITY, link_line, n};
+    use super::{
+        CAPACITY,
+        link_line,
+        n,
+    };
 
     pub fn reload(screen: &Screen) -> Screen {
         postcard::from_bytes(&postcard::to_allocvec(screen).unwrap()).unwrap()

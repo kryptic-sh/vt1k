@@ -1,6 +1,9 @@
 //! The pen: what text is written with.
 
-use crate::{Color, UnderlineStyle};
+use crate::{
+    Color,
+    UnderlineStyle,
+};
 
 const BOLD: u16 = 0b0000_0001;
 const DIM: u16 = 0b0000_0010;

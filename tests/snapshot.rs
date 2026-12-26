@@ -5,7 +5,11 @@
 
 use core::num::NonZeroU16;
 
-use vt1k::{Color, Parser, Screen};
+use vt1k::{
+    Color,
+    Parser,
+    Screen,
+};
 
 fn n(v: u16) -> NonZeroU16 {
     NonZeroU16::new(v).unwrap()

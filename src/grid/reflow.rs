@@ -1,6 +1,10 @@
 //! Rewrapping a grid's rows to a new width, as tmux's `grid_reflow`.
 
-use alloc::{borrow::Cow, collections::VecDeque, vec::Vec};
+use alloc::{
+    borrow::Cow,
+    collections::VecDeque,
+    vec::Vec,
+};
 
 use crate::Cell;
 use crate::packed::PackedRow;

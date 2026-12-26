@@ -1,6 +1,9 @@
 //! A row of the screen.
 
-use alloc::{string::String, vec::Vec};
+use alloc::{
+    string::String,
+    vec::Vec,
+};
 
 use crate::Cell;
 use crate::attrs::Attrs;

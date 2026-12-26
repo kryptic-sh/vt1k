@@ -3,7 +3,12 @@
 
 mod reflow;
 
-use alloc::{borrow::Cow, collections::VecDeque, string::String, vec::Vec};
+use alloc::{
+    borrow::Cow,
+    collections::VecDeque,
+    string::String,
+    vec::Vec,
+};
 
 pub use reflow::Reflow;
 
@@ -761,7 +766,11 @@ impl Grid {
 /// otherwise real.
 #[cfg(all(test, feature = "serde"))]
 mod tests {
-    use super::{Grid, Pos, Size};
+    use super::{
+        Grid,
+        Pos,
+        Size,
+    };
     use crate::capture::RowContents;
 
     /// Three rows of eight with history, two rows of it kept.

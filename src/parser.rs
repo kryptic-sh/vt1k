@@ -7,14 +7,34 @@ use unicode_width::UnicodeWidthChar as _;
 use crate::Screen;
 use crate::attrs::Attrs;
 use crate::capture::RowContents;
-use crate::grid::{Pos, Size};
-use crate::idle::{Idle, unfinished_char_len};
-use crate::screen::{
-    MODE_ALTERNATE_SCREEN, MODE_APPLICATION_CURSOR, MODE_APPLICATION_KEYPAD, MODE_BRACKETED_PASTE,
-    MODE_CURSOR_BLINK, MODE_CURSOR_VERY_VISIBLE, MODE_FOCUS, MODE_HIDE_CURSOR, MODE_INSERT,
-    MODE_MOUSE_SGR, MODE_MOUSE_UTF8, MODE_NO_WRAP, MouseProtocolMode,
+use crate::grid::{
+    Pos,
+    Size,
 };
-use crate::{Callbacks, Color, UnderlineStyle};
+use crate::idle::{
+    Idle,
+    unfinished_char_len,
+};
+use crate::screen::{
+    MODE_ALTERNATE_SCREEN,
+    MODE_APPLICATION_CURSOR,
+    MODE_APPLICATION_KEYPAD,
+    MODE_BRACKETED_PASTE,
+    MODE_CURSOR_BLINK,
+    MODE_CURSOR_VERY_VISIBLE,
+    MODE_FOCUS,
+    MODE_HIDE_CURSOR,
+    MODE_INSERT,
+    MODE_MOUSE_SGR,
+    MODE_MOUSE_UTF8,
+    MODE_NO_WRAP,
+    MouseProtocolMode,
+};
+use crate::{
+    Callbacks,
+    Color,
+    UnderlineStyle,
+};
 
 const BASE64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=";
 /// The selections OSC 52 may name.

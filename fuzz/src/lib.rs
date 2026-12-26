@@ -12,10 +12,18 @@
 //! bytes and then real terminal output.
 
 use core::num::NonZeroU16;
-use core::sync::atomic::{AtomicUsize, Ordering};
+use core::sync::atomic::{
+    AtomicUsize,
+    Ordering,
+};
 
 use vt1k::capture::RowContents;
-use vt1k::{Callbacks, Cell, Parser, Screen};
+use vt1k::{
+    Callbacks,
+    Cell,
+    Parser,
+    Screen,
+};
 
 /// A target's body: the fuzzer's bytes in, a panic for a failure.
 pub type Target = fn(&[u8]);

@@ -8,11 +8,17 @@
 //! [`Cell`] keeps it), the runs (each its first cell, link and attributes,
 //! [`RUN_BYTES`] long), then every cell's text one after another.
 
-use alloc::{boxed::Box, vec::Vec};
+use alloc::{
+    boxed::Box,
+    vec::Vec,
+};
 
 use crate::attrs::Attrs;
 use crate::row::Row;
-use crate::{Cell, Color};
+use crate::{
+    Cell,
+    Color,
+};
 
 /// A run's first cell (2 bytes), link (2) and attributes: three colours of
 /// [`COLOUR_BYTES`] and the mode (2, little-endian).
@@ -219,10 +225,17 @@ mod tests {
     use alloc::boxed::Box;
     use alloc::vec::Vec;
 
-    use super::{HEADER_BYTES, PackedRow, RUN_BYTES};
+    use super::{
+        HEADER_BYTES,
+        PackedRow,
+        RUN_BYTES,
+    };
     use crate::attrs::Attrs;
     use crate::row::Row;
-    use crate::{Cell, Color};
+    use crate::{
+        Cell,
+        Color,
+    };
 
     /// `ab` in red then `c` plain, wrapping: two runs.
     fn packed() -> Vec<u8> {

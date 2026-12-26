@@ -1,16 +1,31 @@
 //! The terminal's state: its grids, the pen, modes and hyperlinks.
 
-use alloc::{borrow::Cow, string::String, vec::Vec};
+use alloc::{
+    borrow::Cow,
+    string::String,
+    vec::Vec,
+};
 
 use crate::attrs::Attrs;
-use crate::grid::{Grid, Pos, Reflow, Size};
-use crate::{Cell, Color};
+use crate::grid::{
+    Grid,
+    Pos,
+    Reflow,
+    Size,
+};
+use crate::{
+    Cell,
+    Color,
+};
 
 mod hyperlinks;
 #[cfg(feature = "serde")]
 mod snapshot;
 
-use hyperlinks::{HYPERLINK_MAX_BYTES, Links};
+use hyperlinks::{
+    HYPERLINK_MAX_BYTES,
+    Links,
+};
 
 /// The xterm mouse reporting a program asked for.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]

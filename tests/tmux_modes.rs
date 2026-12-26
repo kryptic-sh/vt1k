@@ -114,7 +114,10 @@ fn il_and_dl_outside_the_region_as_tmuxs() {
 /// 1003 stops whichever is set, and 1005 and 1006 are kept apart.
 #[test]
 fn mouse_modes_as_tmuxs() {
-    use vt1k::{MouseProtocolEncoding as E, MouseProtocolMode as M};
+    use vt1k::{
+        MouseProtocolEncoding as E,
+        MouseProtocolMode as M,
+    };
     let mut p = parser(2, 4);
     p.process(b"\x1b[?9h");
     assert_eq!(p.screen().mouse_protocol_mode(), M::None);

@@ -4,7 +4,10 @@
 
 use core::num::NonZeroU16;
 
-use vt1k::{Parser, Screen};
+use vt1k::{
+    Parser,
+    Screen,
+};
 
 /// Pieces of output, each idle at its end and nowhere inside: text and
 /// every kind of sequence vte reads, the ways each ends (and is aborted),

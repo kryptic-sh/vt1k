@@ -2,7 +2,11 @@
 
 use alloc::vec::Vec;
 
-use super::{Hyperlink, MODE_ALTERNATE_SCREEN, Screen};
+use super::{
+    Hyperlink,
+    MODE_ALTERNATE_SCREEN,
+    Screen,
+};
 
 /// The most hyperlinks a screen holds at once; with
 /// [`HYPERLINK_MAX_BYTES`], what bounds the memory they take.
