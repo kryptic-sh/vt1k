@@ -2,8 +2,8 @@
 
 2026-12-23
 
-[Plan 02](../plan/02-refactor.md) allows no other code change until the owner
-says so. Waiting on the owner:
+The [refactor plan](../plan/refactor.md) allows no other code change until the
+owner says so. Waiting on the owner:
 
 - whether to land slice 0 now, apart from the refactor. It
   [fixes](alternate-screen-resize.md) a panic, a wrong size after `ESC c` and
@@ -16,4 +16,4 @@ says so. Waiting on the owner:
 - whether to add public `Size` and `Position` types.
 
 The options for the last three are under
-[Decisions for the owner](../plan/02-refactor.md#decisions-for-the-owner).
+[Decisions for the owner](../plan/refactor.md#decisions-for-the-owner).

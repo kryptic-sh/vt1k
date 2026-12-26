@@ -19,9 +19,9 @@ Three faults, in 0.2.2 and on `main`:
 
 Branch `park/alt-screen-fixes` (`a5779f8`, unreviewed) fixes all three and adds
 `Screen::pending_reflow`, which tmxr asked for so its snapshot need not clone
-the screen. It is slice 0 of [plan 02](../plan/02-refactor.md), and waits on the
-owner's answer to [whether it lands now](refactor-plan-decisions.md), apart from
-the refactor.
+the screen. It is slice 0 of the [refactor plan](../plan/refactor.md), and waits
+on the owner's answer to [whether it lands now](refactor-plan-decisions.md),
+apart from the refactor.
 
 Left:
 

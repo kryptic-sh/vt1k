@@ -1,4 +1,4 @@
-# 02: refactor
+# Refactor
 
 Status: **planned**, 2026-12-23, asked for by the owner. Slice 1 is done.
 Nothing else is.
