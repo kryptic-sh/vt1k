@@ -59,9 +59,10 @@ jobs:
       # manifests allow. The runner's own cargo does it.
       - run: cargo generate-lockfile
       - id: checks
-        uses: kryptic-sh/actions/rust-checks@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
+        uses: kryptic-sh/actions/rust-checks@b4fe760810d1fc982e8ca6da192e37d725064587 # v0.11.0
         with:
           fmt: 'true'
+          fmt-alias: fmtv
           audit: 'true'
           deny: 'true'
           machete: 'true'
@@ -87,7 +88,7 @@ jobs:
       - uses: actions/checkout@v7
       - run: cargo generate-lockfile
       - id: checks
-        uses: kryptic-sh/actions/rust-checks@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
+        uses: kryptic-sh/actions/rust-checks@b4fe760810d1fc982e8ca6da192e37d725064587 # v0.11.0
         with:
           all-features: 'true'
           clippy-feature-sets: |
@@ -111,7 +112,7 @@ jobs:
       - uses: actions/checkout@v7
       - run: cargo generate-lockfile
       - id: checks
-        uses: kryptic-sh/actions/rust-checks@65098181195a7b93a1ff7e4c8ce8c8332a4591e5 # v0.8.1
+        uses: kryptic-sh/actions/rust-checks@b4fe760810d1fc982e8ca6da192e37d725064587 # v0.11.0
         with:
           all-features: 'true'
           clippy-feature-sets: |
@@ -137,7 +138,8 @@ jobs:
         with:
           components: clippy, rustfmt
           working-directory: fuzz
-      - run: cargo fmt --manifest-path fuzz/Cargo.toml --all --check
+      - run: cargo fmtv --check
+        working-directory: fuzz
       - run:
           cargo clippy --manifest-path fuzz/Cargo.toml --all-targets -- -D
           warnings
