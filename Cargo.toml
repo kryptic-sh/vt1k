@@ -34,3 +34,12 @@ redundant_pub_crate = "warn"
 
 [features]
 serde = ["dep:serde"]
+
+# Dev and test binaries: less disk use and link I/O. Backtraces still name our
+# own files and lines; `CARGO_PROFILE_DEV_DEBUG=full` for our own crates'
+# variables in a debugger.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
