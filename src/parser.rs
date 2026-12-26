@@ -125,7 +125,8 @@ impl<CB: Callbacks> Parser<CB> {
         // the next itself, but loses bytes doing so: when the carried bytes
         // and the next call's first few decode as more than one character,
         // it prints only the first and skips the rest (and it prints a C1
-        // control completed that way instead of executing it). So the start
+        // control completed that way instead of executing it); see "vte
+        // 0.15.0 loses bytes" in `docs/known-issues.md`. So the start
         // of a character cut off at the end is held back here and handed to
         // vte with the next call, and vte only ever sees whole characters
         // at its calls' ends.

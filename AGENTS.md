@@ -451,6 +451,8 @@ cargo publish --dry-run
   nothing to `main` between the bump commit and its tag: it cancels that run.
 - Behaviour follows vt100, and tmux where they differ. Environment variables are
   prefixed `VT1K_` (`VT1K_PARITY_SEED` reruns one parity session).
+- Read [docs/known-issues.md](docs/known-issues.md) when a build, a dependency
+  or CI fails in a way our code does not explain.
 - `vte` is pinned; `src/idle.rs` transcribes it, so read a new version first.
 - tmxr's golden test pins the serialized `Screen` bytes: tell tmxr before
   changing them, then regenerate the fuzz seeds with
